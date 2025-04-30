@@ -1,3 +1,5 @@
+# Cybergear.py
+
 # region: Imports and Constants
 # ┌───────────────────────────────────────────────┐
 # │ This region contains all imports and global   │
@@ -151,7 +153,7 @@ class Cybergear:
     # region: CAN ID and Command Generation
     # ┌───────────────────────────────────────────────┐
     # │ Functions for generating CAN IDs, building    │
-    # │ AT commands, and encoding/decoding protocol. │
+    # │ AT commands, and encoding/decoding protocol.  │
     # └───────────────────────────────────────────────┘
     @staticmethod
     def _generate_can_id_and_com_type(communication_type: int, motor_can_id: int, host_id: int = 253) -> str:
@@ -290,13 +292,12 @@ class Cybergear:
     # │ port and parsing protocol responses.          │
     # └───────────────────────────────────────────────┘
     @staticmethod
-    def send_command(ser, hex_data, lock=None):
+    def send_command(ser, hex_data, lock=None, log_command=True):
         """
         Send a hex string command to the serial port.
-        :param ser: Serial port object.
-        :param hex_data: Hex string to send.
-        :param lock: threading.Lock for thread safety.
         """
+        if log_command:
+            logging.debug(f"[COMMAND][SEND] {hex_data}")  
         try:
             if lock:
                 with lock:
@@ -307,7 +308,7 @@ class Cybergear:
             logging.error(f"Send error: {e}")
             ser.close()
             ser.open()
-
+            
     @staticmethod
     def _analyze_raw(raw_data: str) -> list:
         """
@@ -315,18 +316,68 @@ class Cybergear:
         :param raw_data: Raw hex string from CAN response.
         :return: List of (motor_can_id, mcu_id) tuples.
         """
+        # Remove header and tail, split by frame
         raw_data = raw_data[6:-6].split(" 0d 0a 41 54 ")
         message = []
         for data in raw_data:
+            if len(data) < 11:
+                continue
+            # Get CAN ID
             motor_can_id_str = ''.join(f'{byte:08b}' for byte in bytes.fromhex(data[0:11]))[:29]
             motor_can_id_int = int(motor_can_id_str, 2)
             motor_can_id_hex = f"{motor_can_id_int:08X}"
             motor_can_id = int(motor_can_id_hex[4:6], 16)
+            # MCU ID (little endian)
             raw_bytes = bytes.fromhex(data[14:])
             parsed_value = int.from_bytes(raw_bytes, byteorder='little')
             mcu_id = hex(parsed_value)[2:]
             message.append((motor_can_id, mcu_id))
         return message
+    
+    def _read_and_print_can_data(self):
+        """
+        Read CAN data from serial port, decode, and store by CAN ID.
+        """
+        if self.serial_port.in_waiting:
+            response_data = self.serial_port.read(self.serial_port.in_waiting)
+            logging.debug(f"[COMMAND][RECV RAW] {response_data.hex(' ')}")  # DEBUG: log received raw hex
+            buffer = bytearray(response_data)
+            idx = 0
+            while idx < len(buffer):
+                if idx + 1 < len(buffer) and buffer[idx] == 0x41 and buffer[idx+1] == 0x54:
+                    end_idx = buffer.find(b'\x0d\x0a', idx)
+                    if end_idx != -1:
+                        frame = buffer[idx:end_idx+2]
+                        if len(frame) >= 15:
+                            # Parse 29-bit CAN ID (4 bytes), Bit8~Bit15 is the motor CAN ID
+                            # Assume frame[2:6] is CAN ID (4 bytes), so motor CAN ID is frame[4]
+                            hex_can_id = frame[4]
+                            can_id = self.hex_identifier_to_can_id(hex_can_id)
+                            data = frame[7:15]
+                            if len(data) == 8:
+                                angle_raw = int.from_bytes(data[0:2], byteorder='big', signed=False)
+                                speed_raw = int.from_bytes(data[2:4], byteorder='big', signed=False)
+                                torque_raw = int.from_bytes(data[4:6], byteorder='big', signed=False)
+                                temp_raw = int.from_bytes(data[6:8], byteorder='big', signed=False)
+                                angle = (angle_raw / 65535) * (8 * np.pi) - 4 * np.pi
+                                speed = (speed_raw / 65535) * 60 - 30
+                                torque = (torque_raw / 65535) * 24 - 12
+                                temp = temp_raw / 10
+                                if logging.getLogger().isEnabledFor(logging.DEBUG):
+                                    logging.info(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} °C")
+                                # Store by CAN ID
+                                if can_id not in self.sensor_angle_log:
+                                    self.sensor_angle_log[can_id] = []
+                                    self.sensor_speed_log[can_id] = []
+                                    self.sensor_time_log[can_id] = []
+                                self.sensor_angle_log[can_id].append(angle)
+                                self.sensor_speed_log[can_id].append(speed)
+                                self.sensor_time_log[can_id].append(time.time())
+                        idx = end_idx + 2
+                    else:
+                        break
+                else:
+                    idx += 1
 
     # endregion
 
@@ -434,9 +485,12 @@ class Cybergear:
     # │ port and logging sensor feedback by CAN ID.   │
     # └───────────────────────────────────────────────┘
     def _read_and_print_can_data(self):
-        # Read CAN data from serial port, decode, and store by CAN ID
+        """
+        Read CAN data from serial port, decode, and store by CAN ID.
+        """
         if self.serial_port.in_waiting:
             response_data = self.serial_port.read(self.serial_port.in_waiting)
+            logging.debug(f"[COMMAND][RECV RAW] {response_data.hex(' ')}")  # DEBUG: log received raw hex
             buffer = bytearray(response_data)
             idx = 0
             while idx < len(buffer):

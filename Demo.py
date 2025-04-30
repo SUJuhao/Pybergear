@@ -6,12 +6,6 @@ import time
 import matplotlib.pyplot as plt
 
 # region: Example Usage and Threaded Motor Control
-# ┌───────────────────────────────────────────────┐
-# │ This region contains the multi-threaded motor │
-# │ control logic with a sign wave and two step   │
-# │ response, main function, and plotting/saving  │
-# │ for each motor.                               │
-# └───────────────────────────────────────────────┘
 
 def motor_task(
     motor_controller,  # Cybergear instance, handles all CAN/serial communication
@@ -150,34 +144,37 @@ if __name__ == "__main__":
         #   timeout: serial timeout in seconds (default 1)
         motor_controller = Cybergear(baud_rate=921600, port=serial_port_name)
 
+        # Log detected motors at INFO level
+        logging.info(f"Detected motors: {list(motor_controller.current_motor_motion_type.keys())}")
+
         # Test parameters
-        amplitude_rad = np.pi*2           # Sine wave amplitude (radians)
-        frequency_hz = 0.5                # Sine wave frequency (Hz)
+        amplitude_rad = np.pi / 2          # Sine wave amplitude (radians)
+        frequency_hz = 1.0                # Sine wave frequency (Hz)
         duration_sec = 2.0                # Sine wave duration (seconds)
         timestep_sec = 0.01               # Control loop timestep (seconds)
         angular_frequency_rad_s = 2 * np.pi * frequency_hz  # Angular frequency (rad/s)
-        Kp_gain = 3.0                     # Position loop proportional gain
-        Kd_gain = 0.25                    # Velocity loop proportional gain
-        step_amplitude_rad = 2.0          # Step signal amplitude (radians)    
+        Kp_gain = 2.0                     # Position loop proportional gain
+        Kd_gain = 0.2                    # Velocity loop proportional gain
+        step_amplitude_rad = 1.0          # Step signal amplitude (radians)    
 
         log_buffers = {}                  # Dictionary to store log buffers for each motor
         threads = []                      # List to store thread objects
         
-        # Start thread for motor 101 if detected
-        if 101 in motor_controller.current_motor_motion_type:
-            log_buffers[101] = {'target_angle': [], 'target_speed': [], 'time': [], 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []}
+        # Start thread for motor 100 if detected
+        if 100 in motor_controller.current_motor_motion_type:
+            log_buffers[100] = {'target_angle': [], 'target_speed': [], 'time': [], 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []}
             t1 = threading.Thread(
                 target=motor_task,
-                args=(motor_controller, 101, 1, amplitude_rad, angular_frequency_rad_s, duration_sec, timestep_sec, Kp_gain, Kd_gain, log_buffers[101])
+                args=(motor_controller, 100, 1, amplitude_rad, angular_frequency_rad_s, duration_sec, timestep_sec, Kp_gain, Kd_gain, log_buffers[100])
             )
             threads.append(t1)
             
-        # Start thread for motor 102 if detected
-        if 102 in motor_controller.current_motor_motion_type:
-            log_buffers[102] = {'target_angle': [], 'target_speed': [], 'time': [], 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []}
+        # Start thread for motor 101 if detected
+        if 101 in motor_controller.current_motor_motion_type:
+            log_buffers[101] = {'target_angle': [], 'target_speed': [], 'time': [], 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []}
             t2 = threading.Thread(
                 target=motor_task,
-                args=(motor_controller, 102, -1, amplitude_rad, angular_frequency_rad_s, duration_sec, timestep_sec, Kp_gain, Kd_gain, log_buffers[102])
+                args=(motor_controller, 101, -1, amplitude_rad, angular_frequency_rad_s, duration_sec, timestep_sec, Kp_gain, Kd_gain, log_buffers[101])
             )
             threads.append(t2)
 
