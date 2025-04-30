@@ -283,6 +283,24 @@ class Cybergear:
         value_hex = self.trans_to_4bit_float(value)
         payload_data_hex = f'{index_part} 00 00 {value_hex}'
         return f'{can_id_comm_part} {data_length} {payload_data_hex}'
+    
+    def _generate_speed_mode_payload_hex(self, motor_can_id: int, parameter_index: int) -> str:
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PWRITE, motor_can_id)
+        data_length = '08'
+        index_hex = format(parameter_index, '04x')
+        index_part = f'{index_hex[:2]} {index_hex[2:]}'
+        value_hex = '02 00 00 00'  # Fixed value for speed mode
+        payload_data_hex = f'{index_part} 00 00 {value_hex}'
+        return f'{can_id_comm_part} {data_length} {payload_data_hex}'
+    
+    def _generate_position_mode_payload_hex(self, motor_can_id: int, parameter_index: int) -> str:
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PWRITE, motor_can_id)
+        data_length = '08'
+        index_hex = format(parameter_index, '04x')
+        index_part = f'{index_hex[:2]} {index_hex[2:]}'
+        value_hex = '01 00 00 00'  # Fixed value for position mode
+        payload_data_hex = f'{index_part} 00 00 {value_hex}'
+        return f'{can_id_comm_part} {data_length} {payload_data_hex}'
 
     # endregion
 
@@ -411,7 +429,10 @@ class Cybergear:
                 parameter_index=INDEX_MODE,
                 value=0.0
             )
-        self.enable_motor(motor_can_id)
+            at_command_mode_switch_hex = self._build_at_command_hex(can_payload_mode_switch)
+            self.send_command(self.serial_port, at_command_mode_switch_hex, lock=self.serial_lock)
+            self.current_motor_motion_type[motor_can_id] = MotionType.MOTION
+            # logging.info(f"Motor {motor_can_id} switched to motion mode")
         can_payload_hex = self._generate_motion_mix_payload_hex(
             motor_can_id,
             t_ref=0.0,
@@ -427,21 +448,26 @@ class Cybergear:
 
     def set_speed_target(self, motor_can_id: int, target_speed_rad_s: float, current_limit_a: float = 23.0):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.SPEED:
-            can_payload_mode_switch = self._generate_pwrite_payload_hex(
+            # print(f"Motor {motor_can_id} not in speed mode yet")
+            can_payload_mode_switch = self._generate_speed_mode_payload_hex(
                 motor_can_id,
-                parameter_index=INDEX_MODE,
-                value=2.0
+                parameter_index=INDEX_MODE
             )
             at_command_mode_switch_hex = self._build_at_command_hex(can_payload_mode_switch)
             self.send_command(self.serial_port, at_command_mode_switch_hex, lock=self.serial_lock)
+            # print(f"command: {at_command_mode_switch_hex}")
+            # print(f"Motor {motor_can_id} switched to speed mode")
             self.current_motor_motion_type[motor_can_id] = MotionType.SPEED
-        self.enable_motor(motor_can_id)
+            self.enable_motor(motor_can_id)
+
+        # print(f"Motor {motor_can_id} in speed mode")
         can_payload_current_limit = self._generate_pwrite_payload_hex(
             motor_can_id,
             parameter_index=INDEX_CURLT,
             value=current_limit_a
         )
         at_command_current_limit_hex = self._build_at_command_hex(can_payload_current_limit)
+        # print(f"Current command: {at_command_current_limit_hex}")
         self.send_command(self.serial_port, at_command_current_limit_hex, lock=self.serial_lock)
         can_payload_speed = self._generate_pwrite_payload_hex(
             motor_can_id,
@@ -449,14 +475,14 @@ class Cybergear:
             value=target_speed_rad_s
         )
         at_command_speed_hex = self._build_at_command_hex(can_payload_speed)
+        # print(f"Speed command: {at_command_speed_hex}")
         self.send_command(self.serial_port, at_command_speed_hex, lock=self.serial_lock)
 
     def set_position_target(self, motor_can_id: int, target_position_rad: float, speed_limit_rad_s: float = 1.0):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.POSITION:
-            can_payload_mode_switch = self._generate_pwrite_payload_hex(
+            can_payload_mode_switch = self._generate_position_mode_payload_hex(
                 motor_can_id,
-                parameter_index=INDEX_MODE,
-                value=1.0
+                parameter_index=INDEX_MODE
             )
             at_command_mode_switch_hex = self._build_at_command_hex(can_payload_mode_switch)
             self.send_command(self.serial_port, at_command_mode_switch_hex, lock=self.serial_lock)
