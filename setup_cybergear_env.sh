@@ -1,0 +1,3 @@
+#!/bin/bash
+conda create -y -n cybergear_env python=3.9 numpy matplotlib pyserial
+echo "To activate the environment, run: conda activate cybergear_env"
