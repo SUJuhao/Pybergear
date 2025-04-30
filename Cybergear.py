@@ -4,6 +4,7 @@
 # │ constants used throughout the script.         │
 # └───────────────────────────────────────────────┘
 # -*- coding: utf-8 -*-
+
 import time
 import serial
 import serial.tools.list_ports
@@ -67,7 +68,7 @@ class MotionType(Enum):
 
 class Cybergear:
     def __init__(self, baud_rate: int = 921600, port: str = "auto", timeout: int = 1):
-        # Initialize class variables
+        # Initialization and serial port setup
         self.baud_rate: int = baud_rate
         self.port: str = port
         self.timeout: int = timeout
@@ -94,82 +95,11 @@ class Cybergear:
         self._last_command_time = None
         self.serial_lock = threading.Lock()  # Add a lock for thread-safe serial access
 
-    # region: Utility Methods
+    # region: Serial Port and Device Management
     # ┌───────────────────────────────────────────────┐
-    # │ Utility functions for data conversion,        │
-    # │ command sending, and CAN ID generation.       │
+    # │ Functions for opening, closing, and testing   │
+    # │ the serial port and discovering motors.       │
     # └───────────────────────────────────────────────┘
-    @staticmethod
-    def trans_to_4bit_float(float_num: float) -> str:
-        """
-        Convert a float to a 4-byte hex string (little-endian).
-        :param float_num: Float number.
-        :return: Hex string, e.g. "00 00 46 41"
-        """
-        byte_data = struct.pack('<f', float_num)
-        return byte_data.hex(' ')
-
-    @staticmethod
-    def send_command(ser, hex_data, lock=None):
-        """
-        Send a hex string command to the serial port.
-        :param ser: Serial port object.
-        :param hex_data: Hex string to send.
-        :param lock: threading.Lock for thread safety.
-        """
-        try:
-            if lock:
-                with lock:
-                    ser.write(bytes.fromhex(hex_data))
-            else:
-                ser.write(bytes.fromhex(hex_data))
-        except SerialException as e:
-            logging.error(f"Send error: {e}")
-            ser.close()
-            ser.open()
-
-    @staticmethod
-    def _generate_can_id_and_com_type(communication_type: int, motor_can_id: int, host_id: int = 253) -> str:
-        """
-        Generate a 29-bit CAN ID for extended frame.
-        :param communication_type: Communication type (decimal)
-        :param motor_can_id: Motor CAN ID
-        :param host_id: Host ID (default 253)
-        :return: Hex string for extended CAN frame
-        """
-        motor_can_id_bin = (
-            f"{communication_type:08b}"  # communication_type, 8 bits
-            + "00000000"                 # reserved, 8 bits
-            + f"{host_id:08b}"           # host_id, 8 bits
-            + f"{motor_can_id:08b}"      # motor_can_id, 8 bits
-            + "100"                      # 3 bits
-        )
-        motor_can_id_int = int(motor_can_id_bin, 2)
-        hex_str = f"{motor_can_id_int:08X}"
-        return ' '.join([hex_str[i:i+2] for i in range(0, len(hex_str), 2)])
-
-    @staticmethod
-    def _analyze_raw(raw_data: str) -> list:
-        """
-        Parse response frames of communication type 0.
-        :param raw_data: Raw hex string from CAN response.
-        :return: List of (motor_can_id, mcu_id) tuples.
-        """
-        raw_data = raw_data[6:-6].split(" 0d 0a 41 54 ")
-        message = []
-        for data in raw_data:
-            motor_can_id_str = ''.join(f'{byte:08b}' for byte in bytes.fromhex(data[0:11]))[:29]
-            motor_can_id_int = int(motor_can_id_str, 2)
-            motor_can_id_hex = f"{motor_can_id_int:08X}"
-            motor_can_id = int(motor_can_id_hex[4:6], 16)
-            raw_bytes = bytes.fromhex(data[14:])
-            parsed_value = int.from_bytes(raw_bytes, byteorder='little')
-            mcu_id = hex(parsed_value)[2:]
-            message.append((motor_can_id, mcu_id))
-        return message
-
-    # endregion
-
     def _open_serial_port(self):
         # Open the serial port and send AT command
         try:
@@ -216,6 +146,69 @@ class Cybergear:
         else:
             raise Exception("Please check device connection, no available motors found")
 
+    # endregion
+
+    # region: CAN ID and Command Generation
+    # ┌───────────────────────────────────────────────┐
+    # │ Functions for generating CAN IDs, building    │
+    # │ AT commands, and encoding/decoding protocol. │
+    # └───────────────────────────────────────────────┘
+    @staticmethod
+    def _generate_can_id_and_com_type(communication_type: int, motor_can_id: int, host_id: int = 253) -> str:
+        """
+        Generate a 29-bit CAN ID for extended frame.
+        :param communication_type: Communication type (decimal)
+        :param motor_can_id: Motor CAN ID
+        :param host_id: Host ID (default 253)
+        :return: Hex string for extended CAN frame
+        """
+        motor_can_id_bin = (
+            f"{communication_type:08b}"  # communication_type, 8 bits
+            + "00000000"                 # reserved, 8 bits
+            + f"{host_id:08b}"           # host_id, 8 bits
+            + f"{motor_can_id:08b}"      # motor_can_id, 8 bits
+            + "100"                      # 3 bits
+        )
+        motor_can_id_int = int(motor_can_id_bin, 2)
+        hex_str = f"{motor_can_id_int:08X}"
+        return ' '.join([hex_str[i:i+2] for i in range(0, len(hex_str), 2)])
+
+    def _generate_can_id_and_comm_hex(self, communication_type: int, motor_can_id: int) -> str:
+        id_comm_bytes = self._generate_can_id_and_com_type(communication_type, motor_can_id)
+        return id_comm_bytes
+
+    def _build_at_command_hex(self, can_payload_hex: str) -> str:
+        return f'41 54 {can_payload_hex} 0d 0a'
+
+    def _map_can_id_to_hex_identifier(self, motor_can_id: int) -> str:
+        if motor_can_id < 0:
+            return "Invalid CAN ID"
+        hex_value = 8 * motor_can_id - 764
+        clamped_hex_value = max(0, min(hex_value, 255))
+        hex_code = format(clamped_hex_value, '02X')
+        return hex_code
+
+    def hex_identifier_to_can_id(self, hex_code: int) -> int:
+        # Convert hex identifier back to decimal CAN ID
+        return (hex_code + 764) // 8
+
+    # endregion
+
+    # region: Data Conversion Utilities
+    # ┌───────────────────────────────────────────────┐
+    # │ Functions for converting float values to      │
+    # │ protocol-specific hex representations.        │
+    # └───────────────────────────────────────────────┘
+    @staticmethod
+    def trans_to_4bit_float(float_num: float) -> str:
+        """
+        Convert a float to a 4-byte hex string (little-endian).
+        :param float_num: Float number.
+        :return: Hex string, e.g. "00 00 46 41"
+        """
+        byte_data = struct.pack('<f', float_num)
+        return byte_data.hex(' ')
+
     def _float_to_uint16_hex(self, value: float, min_value: float, max_value: float) -> str:
         # Convert a float value to a 16-bit unsigned integer in hexadecimal format
         if not (min_value <= value <= max_value):
@@ -237,21 +230,13 @@ class Cybergear:
     def _float_to_uint16_hex_vel(self, velocity_rad_s: float) -> str:
         return self._float_to_uint16_hex(velocity_rad_s, V_MIN, V_MAX)
 
-    def _map_can_id_to_hex_identifier(self, motor_can_id: int) -> str:
-        if motor_can_id < 0:
-            return "Invalid CAN ID"
-        hex_value = 8 * motor_can_id - 764
-        clamped_hex_value = max(0, min(hex_value, 255))
-        hex_code = format(clamped_hex_value, '02X')
-        return hex_code
+    # endregion
 
-    def _generate_can_id_and_comm_hex(self, communication_type: int, motor_can_id: int) -> str:
-        id_comm_bytes = self._generate_can_id_and_com_type(communication_type, motor_can_id)
-        return id_comm_bytes
-
-    def _build_at_command_hex(self, can_payload_hex: str) -> str:
-        return f'41 54 {can_payload_hex} 0d 0a'
-
+    # region: Command Payload Generation
+    # ┌───────────────────────────────────────────────┐
+    # │ Functions for generating CAN payloads for     │
+    # │ various motor commands.                       │
+    # └───────────────────────────────────────────────┘
     def _generate_identify_payload_hex(self, motor_can_id: int) -> str:
         can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_IDENTIFY, motor_can_id)
         data_length = '01'
@@ -297,6 +282,59 @@ class Cybergear:
         payload_data_hex = f'{index_part} 00 00 {value_hex}'
         return f'{can_id_comm_part} {data_length} {payload_data_hex}'
 
+    # endregion
+
+    # region: Command Sending and Protocol
+    # ┌───────────────────────────────────────────────┐
+    # │ Functions for sending commands to the serial  │
+    # │ port and parsing protocol responses.          │
+    # └───────────────────────────────────────────────┘
+    @staticmethod
+    def send_command(ser, hex_data, lock=None):
+        """
+        Send a hex string command to the serial port.
+        :param ser: Serial port object.
+        :param hex_data: Hex string to send.
+        :param lock: threading.Lock for thread safety.
+        """
+        try:
+            if lock:
+                with lock:
+                    ser.write(bytes.fromhex(hex_data))
+            else:
+                ser.write(bytes.fromhex(hex_data))
+        except SerialException as e:
+            logging.error(f"Send error: {e}")
+            ser.close()
+            ser.open()
+
+    @staticmethod
+    def _analyze_raw(raw_data: str) -> list:
+        """
+        Parse response frames of communication type 0.
+        :param raw_data: Raw hex string from CAN response.
+        :return: List of (motor_can_id, mcu_id) tuples.
+        """
+        raw_data = raw_data[6:-6].split(" 0d 0a 41 54 ")
+        message = []
+        for data in raw_data:
+            motor_can_id_str = ''.join(f'{byte:08b}' for byte in bytes.fromhex(data[0:11]))[:29]
+            motor_can_id_int = int(motor_can_id_str, 2)
+            motor_can_id_hex = f"{motor_can_id_int:08X}"
+            motor_can_id = int(motor_can_id_hex[4:6], 16)
+            raw_bytes = bytes.fromhex(data[14:])
+            parsed_value = int.from_bytes(raw_bytes, byteorder='little')
+            mcu_id = hex(parsed_value)[2:]
+            message.append((motor_can_id, mcu_id))
+        return message
+
+    # endregion
+
+    # region: Motor Control APIs
+    # ┌───────────────────────────────────────────────┐
+    # │ High-level APIs for enabling, disabling,      │
+    # │ zeroing, and setting targets for motors.      │
+    # └───────────────────────────────────────────────┘
     def enable_motor(self, motor_can_id: int):
         can_payload_hex = self._generate_enable_payload_hex(motor_can_id)
         at_command_hex = self._build_at_command_hex(can_payload_hex)
@@ -388,10 +426,13 @@ class Cybergear:
         at_command_position_hex = self._build_at_command_hex(can_payload_position)
         self.send_command(self.serial_port, at_command_position_hex, lock=self.serial_lock)
 
-    def hex_identifier_to_can_id(self, hex_code: int) -> int:
-        # Convert hex identifier back to decimal CAN ID
-        return (hex_code + 764) // 8
+    # endregion
 
+    # region: CAN Data Reading and Logging
+    # ┌───────────────────────────────────────────────┐
+    # │ Functions for reading CAN data from serial    │
+    # │ port and logging sensor feedback by CAN ID.   │
+    # └───────────────────────────────────────────────┘
     def _read_and_print_can_data(self):
         # Read CAN data from serial port, decode, and store by CAN ID
         if self.serial_port.in_waiting:
@@ -419,7 +460,7 @@ class Cybergear:
                                 torque = (torque_raw / 65535) * 24 - 12
                                 temp = temp_raw / 10
                                 if logging.getLogger().isEnabledFor(logging.DEBUG):
-                                    logging.info(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} ℃")
+                                    logging.info(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} °C")
                                 # Store by CAN ID
                                 if can_id not in self.sensor_angle_log:
                                     self.sensor_angle_log[can_id] = []
@@ -434,179 +475,4 @@ class Cybergear:
                 else:
                     idx += 1
 
-# endregion
-
-# region: Example Usage and Threaded Motor Control
-# ┌───────────────────────────────────────────────┐
-# │ This region contains the multi-threaded motor │
-# │ control logic with a sign wave and two step   │
-# │ response, main function, and plotting/saving  │
-# │ for each motor.                               │
-# └───────────────────────────────────────────────┘
-def motor_task(motor_controller, motor_id, direction, amplitude_rad, angular_frequency_rad_s, duration_sec, timestep_sec, Kp_gain, Kd_gain, log_buffer):
-    start_time = time.time()
-    elapsed_time = 0.0
-    # Sine wave phase
-    logging.info(f"Motor {motor_id}: Applying sine wave signal...")
-    while elapsed_time < duration_sec:
-        current_time = time.time()
-        elapsed_time = current_time - start_time
-        target_velocity_rad_s = - direction * amplitude_rad * angular_frequency_rad_s * np.sin(angular_frequency_rad_s * elapsed_time)
-        target_angle_rad = direction * amplitude_rad * np.cos(angular_frequency_rad_s * elapsed_time)
-        motor_controller.set_motion_target(
-            motor_can_id=motor_id,
-            target_angle_rad=target_angle_rad,
-            target_velocity_rad_s=target_velocity_rad_s,
-            Kp=Kp_gain,
-            Kd=Kd_gain
-        )
-        # Log target values
-        log_buffer['target_angle'].append(target_angle_rad)
-        log_buffer['target_speed'].append(target_velocity_rad_s)
-        log_buffer['time'].append(current_time)
-        # Log latest sensor data (assuming a new data is received after each set_motion_target)
-        if (motor_id in motor_controller.sensor_angle_log and
-            motor_controller.sensor_angle_log[motor_id] and
-            motor_controller.sensor_speed_log[motor_id] and
-            motor_controller.sensor_time_log[motor_id]):
-            log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
-            log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
-            log_buffer['sensor_time'].append(motor_controller.sensor_time_log[motor_id][-1])
-        time_to_wait = start_time + elapsed_time + timestep_sec - time.time()
-        if time_to_wait > 0:
-            time.sleep(time_to_wait)
-
-    # Step signal: -3 rad relative to end position
-    logging.info(f"Motor {motor_id}: Applying {direction * -3} rad step signal...")
-    wave_end_pos = direction * amplitude_rad * np.cos(angular_frequency_rad_s * duration_sec)
-    step_start_time = time.time()
-    target_angle_rad = wave_end_pos - direction * 3.0
-    target_velocity_rad_s = 0.0
-    while time.time() - step_start_time < 1.0:
-        current_time = time.time()
-        motor_controller.set_motion_target(
-            motor_can_id=motor_id,
-            target_angle_rad=target_angle_rad,
-            target_velocity_rad_s=target_velocity_rad_s,
-            Kp=Kp_gain,
-            Kd=Kd_gain
-        )
-        # Log target values
-        log_buffer['target_angle'].append(target_angle_rad)
-        log_buffer['target_speed'].append(target_velocity_rad_s)
-        log_buffer['time'].append(current_time)
-        # Log latest sensor data
-        if (motor_id in motor_controller.sensor_angle_log and
-            motor_controller.sensor_angle_log[motor_id] and
-            motor_controller.sensor_speed_log[motor_id] and
-            motor_controller.sensor_time_log[motor_id]):
-            log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
-            log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
-            log_buffer['sensor_time'].append(motor_controller.sensor_time_log[motor_id][-1])
-        time.sleep(timestep_sec)
-
-    # Step signal: back to previous end position
-    logging.info(f"Motor {motor_id}: Applying {-direction * -3} rad step signal to original pos...")
-    step_start_time = time.time()
-    target_angle_rad = wave_end_pos
-    target_velocity_rad_s = 0.0
-    while time.time() - step_start_time < 1.0:
-        current_time = time.time()
-        motor_controller.set_motion_target(
-            motor_can_id=motor_id,
-            target_angle_rad=target_angle_rad,
-            target_velocity_rad_s=target_velocity_rad_s,
-            Kp=Kp_gain,
-            Kd=Kd_gain
-        )
-        # Log target values
-        log_buffer['target_angle'].append(target_angle_rad)
-        log_buffer['target_speed'].append(target_velocity_rad_s)
-        log_buffer['time'].append(current_time)
-        # Log latest sensor data
-        if (motor_id in motor_controller.sensor_angle_log and
-            motor_controller.sensor_angle_log[motor_id] and
-            motor_controller.sensor_speed_log[motor_id] and
-            motor_controller.sensor_time_log[motor_id]):
-            log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
-            log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
-            log_buffer['sensor_time'].append(motor_controller.sensor_time_log[motor_id][-1])
-        time.sleep(timestep_sec)
-
-    # Stop the motor
-    logging.info(f"Stopping motor {motor_id}...")
-    motor_controller.disable_motor(motor_can_id=motor_id)
-    logging.info(f"Motor {motor_id} stopped")
-    time.sleep(0.5)
-    logging.info(f"Motor {motor_id} thread finished.")
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
-    serial_port_name = "COM5" # Example port name
-
-    try:
-        motor_controller = Cybergear(baud_rate=921600, port=serial_port_name)
-
-        amplitude_rad = np.pi*2
-        frequency_hz = 0.5
-        duration_sec = 2.0
-        timestep_sec = 0.01
-        angular_frequency_rad_s = 2 * np.pi * frequency_hz
-        Kp_gain = 3.0
-        Kd_gain = 0.25
-
-        log_buffers = {}
-        threads = []
-        
-        if 101 in motor_controller.current_motor_motion_type:
-            log_buffers[101] = {'target_angle': [], 'target_speed': [], 'time': [], 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []}
-            t1 = threading.Thread(target=motor_task, args=(motor_controller, 101, 1, amplitude_rad, angular_frequency_rad_s, duration_sec, timestep_sec, Kp_gain, Kd_gain, log_buffers[101]))
-            threads.append(t1)
-            
-        if 102 in motor_controller.current_motor_motion_type:
-            log_buffers[102] = {'target_angle': [], 'target_speed': [], 'time': [], 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []}
-            t2 = threading.Thread(target=motor_task, args=(motor_controller, 102, -1, amplitude_rad, angular_frequency_rad_s, duration_sec, timestep_sec, Kp_gain, Kd_gain, log_buffers[102]))
-            threads.append(t2)
-
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-    except Exception as e:
-        logging.error(f"An error occurred during example execution: {e}")
-
-    finally:
-        if 'motor_controller' in locals() and motor_controller.serial_port and motor_controller.serial_port.isOpen():
-            logging.info("Closing serial port...")
-            motor_controller.close_serial_port()
-        # Plot each motor's data and exit automatically
-        import matplotlib.pyplot as plt
-        for motor_id, buf in log_buffers.items():
-            if not buf['time'] or not buf['sensor_time']:
-                continue
-            t0 = min(buf['time'][0], buf['sensor_time'][0])
-            t_target = [x - t0 for x in buf['time']]
-            t_sensor = [x - t0 for x in buf['sensor_time']]
-            plt.figure(figsize=(12, 6))
-            plt.subplot(2, 1, 1)
-            plt.plot(t_target, buf['target_angle'], label='Target Angle (rad)')
-            plt.plot(t_sensor, buf['sensor_angle'], label='Sensor Angle (rad)')
-            plt.legend()
-            plt.ylabel('Angle (rad)')
-            plt.title(f'Motor {motor_id} Closed-loop Angle Tracking')
-            plt.subplot(2, 1, 2)
-            plt.plot(t_target, buf['target_speed'], label='Target Speed (rad/s)')
-            plt.plot(t_sensor, buf['sensor_speed'], label='Sensor Speed (rad/s)')
-            plt.legend()
-            plt.ylabel('Speed (rad/s)')
-            plt.xlabel('Time (s)')
-            plt.title(f'Motor {motor_id} Closed-loop Speed Tracking')
-            plt.tight_layout()
-            # Save plot to file instead of showing
-            import os
-            os.makedirs('plots', exist_ok=True)
-            plt.savefig(f'plots/motor_{motor_id}_closed_loop.png')
-            plt.close()
-        # Program will exit automatically after saving plots
-# endregion
+    # endregion

@@ -78,17 +78,17 @@ pyserial
 1.  Connect your CyberGear motors and CAN adapter. (连接 CyberGear 电机和 CAN 适配器。)
     *   Ensure the YourCee USB-CAN-V3 converter is properly connected and configured. (确保 YourCee USB-CAN-V3 转换器已正确连接和配置。)
 2.  Ensure that the motor's power supply is within the specifications outlined in the manual. Insufficient power can cause malfunctions during rapid direction changes or when the motor stops abruptly. (确保电机的供电在说明书要求的范围内。电源功率太小会在电机过快反向或停止的时候发生故障。)
-3.  Edit `serial_port_name` in `cyber_demo.py` to match your COM port (e.g., "COM5" or "/dev/ttyUSB0"). (修改 `cyber_demo.py` 中的 `serial_port_name`，设置为你的串口号（如 "COM5" 或 "/dev/ttyUSB0"）。)
+3.  Edit `serial_port_name` in `Demo.py` to match your COM port (e.g., "COM5" or "/dev/ttyUSB0"). (修改 `Demo.py` 中的 `serial_port_name`，设置为你的串口号（如 "COM5" 或 "/dev/ttyUSB0"）。)
 4.  Activate the environment: (`激活环境:`)
     -   `conda activate cybergear_env`
 5.  Run the script: (`运行脚本:`)
 
     ```bash
-    python cyber_demo.py
+    python Demo.py
     ```
 6.  After execution, plots will be saved in the `plots` directory. (运行结束后，所有图片会自动保存在 `plots` 文件夹。)
 
-**7.  Tune the `k_p`, `k_d` according to plots. (根据plot曲线调整pd参数 `k_p`, `k_d`)**
+**7.  Tune the `k_p`, `k_d` according to step response and tracking metrics in plots. (根据plot曲线追踪性能和阶跃响应调整pd参数 `k_p`, `k_d`)**
 
 ---
 
