@@ -1,0 +1,94 @@
+from mpl_toolkits.mplot3d import Axes3D
+from joint_euclidean import JointEuclidean
+from poly_nominal_traj import Trajectory
+import numpy as np
+from matplotlib import pyplot as plt
+
+
+#region example trajectory parameters
+durations = [1.07487, 3.48842, 0.423896, 1.2739]
+
+coeff_mats = [
+    np.array([
+        [-0.0520747,   0.249244,  -0.36718, 0, 0,      0],
+        [-0.0480715,   0.223214, -0.317587, 0, 0, -0.425],
+        [0.00468929, -0.0212191, 0.0276983, 0, 0,    0.7]
+    ]),
+    np.array([
+        [  0.00381382, -0.0306233,    0.102798,    -0.10292, -0.382119, -0.197998],
+        [  0.00427368, -0.0351395,   0.0867233,  -0.0737358, -0.312815, -0.590415],
+        [-0.000674803,  0.0039828, -0.00935518, 0.000457865, 0.0218969,  0.712801]
+    ]),
+    np.array([
+        [ -0.223676,   0.0358976,   0.139596,  0.355943,   0.27663, -0.984288],
+        [-0.0703898,   0.0394024,   0.116465, 0.0823683, -0.463666,  -1.89341],
+        [ 0.0633645, -0.00778718, -0.0358977, -0.093104, -0.139793,  0.638828]
+    ]),
+    np.array([
+        [  0.224185, -0.438179, -0.201454,   0.401797,  0.628474, -0.794337],
+        [ 0.0306002, -0.109787, 0.0567934,   0.219341, -0.330412,  -2.06598],
+        [-0.0667743,  0.126513, 0.0647566, -0.0988862,  -0.23022,  0.560722]
+    ])
+]
+#endregion example trajectory parameters
+
+class TrajWrapper:
+    def __init__(self, scale=1.0):
+        self.traj = Trajectory(durations=durations, coeff_mats=coeff_mats)
+        self.traj.scale_duration(scale)   # scale the duration of the trajectory
+        self.space_converter = JointEuclidean()
+    
+    def get_total_duration(self):
+        return self.traj.get_total_duration()
+
+    def get_euclidean_state(self, t):
+        """ Get the expected Euclidean position and velocity at time t."""
+        euc_pos = self.traj.get_pos(t)
+        euc_vel = self.traj.get_vel(t)
+        return euc_pos, euc_vel
+    
+    def get_joint_state(self, t):
+        """ Get the expected Joint position and velocity at time t."""
+        euc_pos, euc_vel = self.get_euclidean_state(t)
+        joint_pos = self.space_converter.pos_euclidean_to_joint(euc_pos)
+        joint_vel = self.space_converter.vel_euclidean_to_joint(euc_pos, euc_vel)
+        return joint_pos, joint_vel
+
+    def get_motor_state(self, t):
+        """ Get the expected Motor position and velocity at time t."""
+        joint_pos, joint_vel = self.get_joint_state(t)
+        motor_pos, motor_vel = self.space_converter.joint_to_motor(joint_pos, joint_vel)
+        return motor_pos, motor_vel
+
+
+if __name__ == "__main__":
+    traj_wrapper = TrajWrapper()
+    duration = traj_wrapper.get_total_duration()
+    print("Total Duration:", duration)    
+
+    #region plot the pos of shape (N, 3) on a 3D canvas
+    fig = plt.figure(figsize=(20, 16))
+    ax = fig.add_subplot(111, projection='3d')
+    for i in range(100):
+        t = i / (100 - 1.) * duration
+        
+        # Get the expected position and velocity at time t.#####
+        euc_pos, euc_vel = traj_wrapper.get_euclidean_state(t) #
+        joint_pos, joint_vel = traj_wrapper.get_joint_state(t) #
+        motor_pos, motor_vel = traj_wrapper.get_motor_state(t) #
+        # Get the expected position and velocity at time t.#####
+        
+        ax.scatter(euc_pos[0], euc_pos[1], euc_pos[2], marker='o', s=6, c='g', label='Position')
+        
+        if i % 20 == 0:
+            print(f"===== Expected Position and Velocity at Time: {t:.2f} =====")
+            print(f"t: {t:.2f}, eucld_pos: {euc_pos}, eucld_vel: {euc_vel}")
+            print(f"t: {t:.2f}, joint_pos: {joint_pos}, joint_vel: {joint_vel}")
+            print(f"t: {t:.2f}, motor_pos: {motor_pos}, motor_vel: {motor_vel}")
+
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    ax.set_title('Trajectory in Euclidean Space')
+    plt.show()
+    #endregion
