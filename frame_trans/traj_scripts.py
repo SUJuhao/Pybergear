@@ -1,3 +1,7 @@
+import os
+import sys
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 from mpl_toolkits.mplot3d import Axes3D
 from joint_euclidean import JointEuclidean
 from poly_nominal_traj import Trajectory
@@ -62,9 +66,51 @@ class TrajWrapper:
 
 
 if __name__ == "__main__":
-    traj_wrapper = TrajWrapper()
+    traj_wrapper = TrajWrapper(scale=1.)
     duration = traj_wrapper.get_total_duration()
     print("Total Duration:", duration)    
+
+    #region plot the motor velocities/position alongside time
+    # fig = plt.figure(figsize=(20, 16))
+    # # create 3 sub plots in fig
+    # ax1, ax2, ax3 = fig.subplots(3, 1, sharex=True)
+    
+    # for i in range(100):
+    #     t = i / (100 - 1.) * duration
+        
+    #     # Get the expected position and velocity at time t.#####
+    #     euc_pos, euc_vel = traj_wrapper.get_euclidean_state(t) #
+    #     joint_pos, joint_vel = traj_wrapper.get_joint_state(t) #
+    #     motor_pos, motor_vel = traj_wrapper.get_motor_state(t) #
+    #     # Get the expected position and velocity at time t.#####
+       
+    #     ax1.scatter(t, motor_pos[0], c='b', marker='o')
+    #     ax2.scatter(t, motor_pos[1], c='b', marker='o')
+    #     ax3.scatter(t, motor_pos[2], c='b', marker='o')
+
+    #     if i % 20 == 0:
+    #         print(f"===== Expected Position and Velocity at Time: {t:.2f} =====")
+    #         print(f"t: {t:.2f}, eucld_pos: {euc_pos}, eucld_vel: {euc_vel}")
+    #         print(f"t: {t:.2f}, joint_pos: {joint_pos}, joint_vel: {joint_vel}")
+    #         print(f"t: {t:.2f}, motor_pos: {motor_pos}, motor_vel: {motor_vel}")
+    
+    # ax1.set_title('Rotation Motor Position vs Time')
+    # ax1.set_ylabel('Velocity (rad)')  # Adjust units
+    # ax1.legend()
+    # ax1.grid(True)
+    # ax2.set_title('Trolley Motor Position vs Time')
+    # ax2.set_ylabel('Velocity (rad)')  # Adjust units
+    # ax2.legend()
+    # ax2.grid(True)
+    # ax3.set_title('Lift Motor Poistion vs Time')
+    # ax3.set_ylabel('Velocity (rad)')  # Adjust units
+    # ax3.set_xlabel('Time (s)')  # Adjust units
+    # ax3.legend()
+    # ax3.grid(True)
+
+    # plt.savefig("frame_trans/data/pos_vs_t.png")
+    # plt.show()
+    #endregion plot the motor velocities alongside time
 
     #region plot the pos of shape (N, 3) on a 3D canvas
     fig = plt.figure(figsize=(20, 16))
@@ -90,5 +136,6 @@ if __name__ == "__main__":
     ax.set_ylabel('Y')
     ax.set_zlabel('Z')
     ax.set_title('Trajectory in Euclidean Space')
+    plt.savefig("frame_trans/data/traj_in_euclidean.png")
     plt.show()
     #endregion
