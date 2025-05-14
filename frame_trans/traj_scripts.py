@@ -111,7 +111,7 @@ if __name__ == "__main__":
         t += time_step
 
     # Ensure the last point is included if it's exactly the duration
-    if time_points[-1] < duration:
+    if time_points and time_points[-1] < duration: # Check if time_points is not empty before accessing last element
          t = duration
          euc_pos, euc_vel = traj_wrapper.get_euclidean_state(t)
          joint_pos, joint_vel = traj_wrapper.get_joint_state(t)
@@ -125,24 +125,27 @@ if __name__ == "__main__":
          motor_velocities.append(motor_vel)
 
 
-    # Save data to CSV files
+    # Save data to CSV files with 2 decimal places
     # Euclidean Space
     df_euc_pos = pd.DataFrame(euc_positions, columns=['euc_pos_x', 'euc_pos_y', 'euc_pos_z'])
     df_euc_vel = pd.DataFrame(euc_velocities, columns=['euc_vel_x', 'euc_vel_y', 'euc_vel_z'])
     df_euc = pd.concat([pd.Series(time_points, name='time'), df_euc_pos, df_euc_vel], axis=1)
-    df_euc.to_csv('euclidean_state_vs_time_uniform.csv', index=False) # Added _uniform to the filename
+    # Use float_format='%.4f' to format floats to 2 decimal places
+    df_euc.to_csv('euclidean_state_vs_time_uniform.csv', index=False, float_format='%.4f')
 
     # Joint Space
     df_joint_pos = pd.DataFrame(joint_positions, columns=['joint_pos_1', 'joint_pos_2', 'joint_pos_3'])
     df_joint_vel = pd.DataFrame(joint_velocities, columns=['joint_vel_1', 'joint_vel_2', 'joint_vel_3'])
     df_joint = pd.concat([pd.Series(time_points, name='time'), df_joint_pos, df_joint_vel], axis=1)
-    df_joint.to_csv('joint_state_vs_time_uniform.csv', index=False) # Added _uniform to the filename
+    # Use float_format='%.4f' to format floats to 2 decimal places
+    df_joint.to_csv('joint_state_vs_time_uniform.csv', index=False, float_format='%.4f')
 
     # Motor Space
     df_motor_pos = pd.DataFrame(motor_positions, columns=['motor_pos_1', 'motor_pos_2', 'motor_pos_3'])
     df_motor_vel = pd.DataFrame(motor_velocities, columns=['motor_vel_1', 'motor_vel_2', 'motor_vel_3'])
     df_motor = pd.concat([pd.Series(time_points, name='time'), df_motor_pos, df_motor_vel], axis=1)
-    df_motor.to_csv('motor_state_vs_time_uniform.csv', index=False) # Added _uniform to the filename
+    # Use float_format='%.4f' to format floats to 2 decimal places
+    df_motor.to_csv('motor_state_vs_time_uniform.csv', index=False, float_format='%.4f')
 
     print("\nExpected position and velocity data saved to:")
     print("  euclidean_state_vs_time_uniform.csv")
@@ -181,8 +184,9 @@ if __name__ == "__main__":
     # region plot the pos of shape (N, 3) on a 3D canvas (Optional: comment out if you only need CSV files)
     fig = plt.figure(figsize=(20, 16))
     ax = fig.add_subplot(111, projection='3d')
-    euc_positions_np = np.array(euc_positions) # Convert list to numpy array for plotting
-    ax.scatter(euc_positions_np[:, 0], euc_positions_np[:, 1], euc_positions_np[:, 2], marker='o', s=6, c='g', label='Position')
+    if euc_positions: # Check if euc_positions is not empty before plotting
+        euc_positions_np = np.array(euc_positions) # Convert list to numpy array for plotting
+        ax.scatter(euc_positions_np[:, 0], euc_positions_np[:, 1], euc_positions_np[:, 2], marker='o', s=6, c='g', label='Position')
 
     ax.set_xlabel('X')
     ax.set_ylabel('Y')
