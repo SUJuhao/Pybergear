@@ -1,10 +1,10 @@
 # Cybergear.py
 
 # region: Imports and Constants
-# ┌───────────────────────────────────────────────┐
-# │ This region contains all imports and global   │
-# │ constants used throughout the script.         │
-# └───────────────────────────────────────────────┘
+# ============================================================
+#  This region contains all imports and global   
+#  constants used throughout the script.         
+# ============================================================
 # -*- coding: utf-8 -*-
 
 import time
@@ -59,11 +59,11 @@ MST_CAN_ID = 0xFF
 # endregion
 
 # region: Cybergear Class and Utilities
-# ┌───────────────────────────────────────────────┐
-# │ This region defines the Cybergear class,      │
-# │ including all utility methods and CAN         │
-# │ communication logic.                          │
-# └───────────────────────────────────────────────┘
+# ============================================================
+#  This region defines the Cybergear class,      
+#  including all utility methods and CAN         
+#  communication logic.                          
+# ============================================================
 class MotionType(Enum):
     MOTION = 0      # Motion control mode:  
     POSITION = 1     # Position mode:         
@@ -100,10 +100,10 @@ class Cybergear:
         self.serial_lock = threading.Lock() 
 
     # region: Serial Port and Device Management
-    # ┌───────────────────────────────────────────────┐
-    # │ Functions for opening, closing, and testing   │
-    # │ the serial port and discovering motors.       │
-    # └───────────────────────────────────────────────┘
+    # ============================================================
+    #  Functions for opening, closing, and testing   
+    #  the serial port and discovering motors.       
+    # ============================================================
     def _open_serial_port(self):
         # Open the serial port and send AT command
         try:
@@ -153,12 +153,12 @@ class Cybergear:
     # endregion
 
     # region: CAN ID and Command Generation
-    # ┌───────────────────────────────────────────────┐
-    # │ Functions for generating CAN IDs, building    │
-    # │ AT commands, and encoding/decoding protocol.  │
-    # └───────────────────────────────────────────────┘
+    # ============================================================
+    #  Functions for generating CAN IDs, building    
+    #  AT commands, and encoding/decoding protocol.  
+    # ============================================================
     @staticmethod
-    def _generate_can_id_and_com_type(communication_type: int, motor_can_id: int, host_id: int = 253) -> str:
+    def _generate_can_id_and_com_type(communication_type: int, motor_can_id: int, target_can_id: int = 0, host_id: int = 253) -> str:
         """
         Generate a 29-bit CAN ID for extended frame.
         :param communication_type: Communication type (decimal)
@@ -168,7 +168,7 @@ class Cybergear:
         """
         motor_can_id_bin = (
             f"{communication_type:08b}"  # communication_type, 8 bits
-            + "00000000"                 # reserved, 8 bits
+            + f"{target_can_id:08b}"     # target_can_id, 8 bits
             + f"{host_id:08b}"           # host_id, 8 bits
             + f"{motor_can_id:08b}"      # motor_can_id, 8 bits
             + "100"                      # 3 bits
@@ -177,8 +177,8 @@ class Cybergear:
         hex_str = f"{motor_can_id_int:08X}"
         return ' '.join([hex_str[i:i+2] for i in range(0, len(hex_str), 2)])
 
-    def _generate_can_id_and_comm_hex(self, communication_type: int, motor_can_id: int) -> str:
-        id_comm_bytes = self._generate_can_id_and_com_type(communication_type, motor_can_id)
+    def _generate_can_id_and_comm_hex(self, communication_type: int, motor_can_id: int, target_can_id: int) -> str:
+        id_comm_bytes = self._generate_can_id_and_com_type(communication_type, motor_can_id, target_can_id)
         return id_comm_bytes
 
     def _build_at_command_hex(self, can_payload_hex: str) -> str:
@@ -193,20 +193,17 @@ class Cybergear:
         hex_code = format(clamped_hex_value, '02X')
         return hex_code
     
-    def _map_hex_identifier_to_can_id(self, hex_identifier: str) -> int:
-        if len(hex_identifier) != 2:
-            raise ValueError("Invalid hex identifier length")
-        hex_value = int(hex_identifier, 16)
+    def _map_hex_identifier_to_can_id(self, hex_value: int) -> int:
         can_id = (hex_value + 764) // 8
         return can_id
 
     # endregion
 
     # region: Data Conversion Utilities
-    # ┌───────────────────────────────────────────────┐
-    # │ Functions for converting float values to      │
-    # │ protocol-specific hex representations.        │
-    # └───────────────────────────────────────────────┘
+    # ============================================================
+    #  Functions for converting float values to      
+    #  protocol-specific hex representations.        
+    # ============================================================
     @staticmethod
     def trans_to_4bit_float(float_num: float) -> str:
         """
@@ -241,36 +238,36 @@ class Cybergear:
     # endregion
 
     # region: Command Payload Generation
-    # ┌───────────────────────────────────────────────┐
-    # │ Functions for generating CAN payloads for     │
-    # │ various motor commands.                       │
-    # └───────────────────────────────────────────────┘
+    # ============================================================
+    #  Functions for generating CAN payloads for     
+    #  various motor commands.                       
+    # ============================================================
     def _generate_identify_payload_hex(self, motor_can_id: int) -> str:
-        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_IDENTIFY, motor_can_id)
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_IDENTIFY, motor_can_id, target_can_id=0)
         data_length = '01'
         data = '00'
         return f'{can_id_comm_part} {data_length} {data}'
 
     def _generate_enable_payload_hex(self, motor_can_id: int) -> str:
-        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_ENABLE, motor_can_id)
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_ENABLE, motor_can_id, target_can_id=0)
         data_length = '08'
         data = '00 00 00 00 00 00 00 00'
         return f'{can_id_comm_part} {data_length} {data}'
 
     def _generate_disable_payload_hex(self, motor_can_id: int) -> str:
-        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_DISABLE, motor_can_id)
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_DISABLE, motor_can_id, target_can_id=0)
         data_length = '08'
         data = '00 00 00 00 00 00 00 00'
         return f'{can_id_comm_part} {data_length} {data}'
 
     def _generate_set_zero_position_payload_hex(self, motor_can_id: int) -> str:
-        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_SETZERO, motor_can_id)
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_SETZERO, motor_can_id, target_can_id=0)
         data_length = '08'
         data = '01 01 00 00 00 00 00 00'
         return f'{can_id_comm_part} {data_length} {data}'
     
-    def _generate_set_canid_payload_hex(self, motor_can_id: int) -> str:
-        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_SETID, motor_can_id)
+    def _generate_set_canid_payload_hex(self, motor_can_id: int, target_can_id: int) -> str:
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_SETID, motor_can_id, target_can_id)
         data_length = '08'
         data = '00 00 00 00 00 00 00 00'
         return f'{can_id_comm_part} {data_length} {data}'
@@ -288,7 +285,7 @@ class Cybergear:
         return f'{can_id_part} {data_length} {payload_data_hex}'
 
     def _generate_pwrite_payload_hex(self, motor_can_id: int, parameter_index: int, value: float) -> str:
-        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PWRITE, motor_can_id)
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PWRITE, motor_can_id, target_can_id=0)
         data_length = '08'
         index_hex = format(parameter_index, '04x')
         index_part = f'{index_hex[:2]} {index_hex[2:]}'
@@ -297,7 +294,7 @@ class Cybergear:
         return f'{can_id_comm_part} {data_length} {payload_data_hex}'
     
     def _generate_speed_mode_payload_hex(self, motor_can_id: int, parameter_index: int) -> str:
-        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PWRITE, motor_can_id)
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PWRITE, motor_can_id, target_can_id=0)
         data_length = '08'
         index_hex = format(parameter_index, '04x')
         index_part = f'{index_hex[:2]} {index_hex[2:]}'
@@ -306,7 +303,7 @@ class Cybergear:
         return f'{can_id_comm_part} {data_length} {payload_data_hex}'
     
     def _generate_position_mode_payload_hex(self, motor_can_id: int, parameter_index: int) -> str:
-        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PWRITE, motor_can_id)
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PWRITE, motor_can_id, target_can_id=0)
         data_length = '08'
         index_hex = format(parameter_index, '04x')
         index_part = f'{index_hex[:2]} {index_hex[2:]}'
@@ -317,10 +314,10 @@ class Cybergear:
     # endregion
 
     # region: Command Sending and Protocol
-    # ┌───────────────────────────────────────────────┐
-    # │ Functions for sending commands to the serial  │
-    # │ port and parsing protocol responses.          │
-    # └───────────────────────────────────────────────┘
+    # ============================================================
+    #  Functions for sending commands to the serial  
+    #  port and parsing protocol responses.          
+    # ============================================================
     def send_command(self, ser, hex_data, lock=None, log_command=True):
         """
         Send a hex string command to the serial port.
@@ -367,10 +364,10 @@ class Cybergear:
     # endregion
 
     # region: Motor Control APIs
-    # ┌───────────────────────────────────────────────┐
-    # │ High-level APIs for enabling, disabling,      │
-    # │ zeroing, and setting targets for motors.      │
-    # └───────────────────────────────────────────────┘
+    # ============================================================
+    #  High-level APIs for enabling, disabling,      
+    #  zeroing, and setting targets for motors.      
+    # ============================================================
     def enable_motor(self, motor_can_id: int):
         can_payload_hex = self._generate_enable_payload_hex(motor_can_id)
         at_command_hex = self._build_at_command_hex(can_payload_hex)
@@ -388,6 +385,14 @@ class Cybergear:
         self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
         logging.debug(f"Set zero position command: {at_command_hex}")
         self._read_and_print_can_data()  # Read and print returned CAN data
+
+    def set_can_id(self, motor_can_id: int, target_can_id: int):
+        can_payload_hex = self._generate_set_canid_payload_hex(motor_can_id, target_can_id)
+        at_command_hex = self._build_at_command_hex(can_payload_hex)
+        self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
+        logging.debug(f"Set CAN ID command: {at_command_hex}")
+        # self._read_and_print_can_data()
+
 
     def set_motion_target(self, motor_can_id: int, target_angle_rad: float, target_velocity_rad_s: float, Kp: float, Kd: float):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.MOTION:
@@ -408,6 +413,7 @@ class Cybergear:
             Kd=Kd
         )
         at_command_hex = self._build_at_command_hex(can_payload_hex)
+        logging.debug(f"Motion target for ID: {motor_can_id} position: {target_angle_rad}, speed: {target_velocity_rad_s}, Kp: {Kp}, Kd: {Kd}")
         self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
         self.current_motor_motion_type[motor_can_id] = MotionType.MOTION
         self._last_command_time = time.time()
@@ -416,7 +422,7 @@ class Cybergear:
 
     def set_speed_target(self, motor_can_id: int, target_speed_rad_s: float, current_limit_a: float = 23.0):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.SPEED:
-            # print(f"Motor {motor_can_id} not in speed mode yet")
+            print(f"Motor {motor_can_id} not in speed mode yet")
             can_payload_mode_switch = self._generate_speed_mode_payload_hex(
                 motor_can_id,
                 parameter_index=INDEX_MODE
@@ -424,7 +430,7 @@ class Cybergear:
             at_command_mode_switch_hex = self._build_at_command_hex(can_payload_mode_switch)
             self.send_command(self.serial_port, at_command_mode_switch_hex, lock=self.serial_lock)
             # print(f"command: {at_command_mode_switch_hex}")
-            # print(f"Motor {motor_can_id} switched to speed mode")
+            print(f"Motor {motor_can_id} switched to speed mode")
             self.current_motor_motion_type[motor_can_id] = MotionType.SPEED
             self.enable_motor(motor_can_id)
 
@@ -448,7 +454,6 @@ class Cybergear:
         # Read and print returned CAN data
         self._read_and_print_can_data()
         
-
     def set_position_target(self, motor_can_id: int, target_position_rad: float, speed_limit_rad_s: float = 1.0):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.POSITION:
             can_payload_mode_switch = self._generate_position_mode_payload_hex(
@@ -479,10 +484,10 @@ class Cybergear:
     # endregion
 
     # region: CAN Data Reading and Logging
-    # ┌───────────────────────────────────────────────┐
-    # │ Functions for reading CAN data from serial    │
-    # │ port and logging sensor feedback by CAN ID.   │
-    # └───────────────────────────────────────────────┘
+    # ============================================================
+    #  Functions for reading CAN data from serial    
+    #  port and logging sensor feedback by CAN ID.   
+    # ============================================================
     def _read_and_print_can_data(self):
         """
         Read CAN data from serial port, decode, and store by CAN ID.
@@ -516,7 +521,7 @@ class Cybergear:
                                 speed = (speed_raw / 65535) * 60 - 30
                                 torque = (torque_raw / 65535) * 24 - 12
                                 temp = temp_raw / 10
-                                logging.debug(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} °C")
+                                logging.debug(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} C")
                                 # Store by CAN ID
                                 if can_id not in self.sensor_angle_log:
                                     self.sensor_angle_log[can_id] = []

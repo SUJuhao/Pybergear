@@ -9,7 +9,7 @@ import numpy as np
 import logging
 
 # region: Example Usage and Threaded Motor Control
-
+    
 def motor_task_for_motion(
     motor_controller,      # Cybergear instance, handles all CAN/serial communication
     motor_id,              # int, CAN ID of the target motor
@@ -152,10 +152,10 @@ def motor_task_for_speed(
     while elapsed_time < duration_sec:
         current_time = time.time()
         elapsed_time = current_time - start_time
-        # Calculate target angle for sine wave
+        # Calculate target angle for sine wave 
         target_angle_speed_rad_s = 1 * amplitude_rad * np.sin(2 * np.pi * elapsed_time / duration_sec)
         # Calculate target angle for speed control using integration
-        target_angle_rad = -1 * amplitude_rad * np.cos(2 * np.pi * elapsed_time / duration_sec)
+        target_angle_rad = np.pi * 4 - 1 * amplitude_rad * np.cos(2 * np.pi * elapsed_time / duration_sec)
         logging.debug(f"[COMMAND][CANID={motor_id}] Target speed (rad/s): {target_angle_speed_rad_s}")
         # Send speed command to motor
         motor_controller.set_speed_target(
@@ -192,7 +192,6 @@ def motor_task_for_position(
     speed_limit,           # float, speed limit (rad/s)
     timestep_sec,          # float, control loop timestep (seconds)
     log_buffer,            # dict, buffer for logging target and sensor data for this thread    
-    data_event             # threading.Event, used for thread synchronization
 ):
     """
     Threaded task for position control with a cosine trajectory.
@@ -210,6 +209,8 @@ def motor_task_for_position(
         elapsed_time = current_time - start_time
         # Calculate target angle for sine wave
         target_angle_rad = direction * amplitude_rad * np.cos(2 * np.pi * elapsed_time / duration_sec)
+        # Calculate target angle for position control using derivative
+        target_speed_rad_s = -1 * direction * amplitude_rad * np.sin(2 * np.pi * elapsed_time / duration_sec)
         logging.debug(f"Motor {motor_id}: Target angle (rad): {target_angle_rad}")
         # Send position command to motor
         motor_controller.set_position_target(
@@ -218,7 +219,7 @@ def motor_task_for_position(
             speed_limit_rad_s=speed_limit,
         )
         log_buffer['target_angle'].append(target_angle_rad)
-        log_buffer['target_speed'].append(0)  # Placeholder for target speed. TODO: Implement if needed
+        log_buffer['target_speed'].append(target_speed_rad_s)  # Placeholder for target speed. TODO: Implement if needed
         log_buffer['time'].append(current_time)
         # Log latest sensor data if available
         if (motor_id in motor_controller.sensor_angle_log and
@@ -227,7 +228,6 @@ def motor_task_for_position(
             log_buffer.setdefault('sensor_angle', []).append(motor_controller.sensor_angle_log[motor_id][-1])
             log_buffer.setdefault('sensor_speed', []).append(motor_controller.sensor_speed_log[motor_id][-1])
             log_buffer.setdefault('sensor_time', []).append(motor_controller.sensor_time_log[motor_id][-1])
-            data_event.set()  # Notify main thread that new data is available
         # Wait for next control cycle
         time_to_wait = start_time + elapsed_time + timestep_sec - time.time()
         if time_to_wait > 0:
@@ -241,7 +241,7 @@ def motor_task_for_position(
 
 if __name__ == "__main__":
     # Set up logging
-    logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
     # Suppress matplotlib/PIL debug output
     logging.getLogger('matplotlib').setLevel(logging.WARNING)
     logging.getLogger('matplotlib.font_manager').setLevel(logging.WARNING)
@@ -261,7 +261,7 @@ if __name__ == "__main__":
         #   timeout: serial timeout in seconds (default 1)
         motor_controller = Cybergear(baud_rate=921600, port=serial_port_name)
         # Create logger for all motors
-        for motor_id in [100, 102]:
+        for motor_id in [1, 100, 101, 102]:
             log_buffers[motor_id] = {
                 'target_angle': [], 'target_speed': [], 'time': [],
                 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
@@ -283,14 +283,14 @@ if __name__ == "__main__":
         # Speed task parameters
         speed_amplitude_rad = np.pi * 4        # Speed amplitude (radians)
         speed_frequency_hz = 0.5               # Speed frequency (Hz)
-        speed_duration_sec = 15.0              # Hold duration (seconds, optional)
+        speed_duration_sec = 10.0              # Hold duration (seconds, optional)
         speed_timestep_sec = 0.2               # Control loop timestep (seconds)
         # Position task parameters
-        pos_amplitude_rad = np.pi * 2          # Position amplitude (radians)
-        pos_frequency_hz = 0.1                 # Position frequency (Hz)
-        pos_duration_sec = 6.0                 # Position duration (seconds)
-        pos_timestep_sec = 0.05                # Control loop timestep (seconds)
-        pos_speed_limit = 1                    # Speed limit (rad/s)
+        pos_amplitude_rad = np.pi * 4          # Position amplitude (radians)
+        pos_frequency_hz = 1                 # Position frequency (Hz)
+        pos_duration_sec = 10.0                 # Position duration (seconds)
+        pos_timestep_sec = 0.2                 # Control loop timestep (seconds)
+        pos_speed_limit = 10                    # Speed limit (rad/s)
 
 
         logging.info("Setting zero position for all detected motors...")
@@ -301,12 +301,20 @@ if __name__ == "__main__":
                 motor_can_id=motor_id,              # Motor ID
             )
             logging.info(f"Motor {motor_id} zero position set.")
-        # Set zero position for motor 1
-        Cybergear.set_zero_position(
+  
+        '''
+        # Uncomment the following lines to change the CAN ID of a motor
+        # Change CAN ID of motor 1 to 101
+        '''
+        # Change CAN ID of motor 1 to 101
+        logging.info("Changing CAN ID of motor 1 to 101, it may take 1 second...")
+        Cybergear.set_can_id(
             motor_controller,
-            motor_can_id=1,                         # Motor ID
+            motor_can_id=1,                       # Motor Original ID
+            target_can_id=101                       # New CAN ID
         )
-
+        time.sleep(1.0)  # Wait for the change to take effect
+        
         # Start thread for cybergear 100 (position and velocity control)
         if 100 in motor_controller.current_motor_motion_type:
             t1 = threading.Thread(
@@ -347,27 +355,39 @@ if __name__ == "__main__":
             
         # Turnable controller in speed control mode
         if True:
-        # if 1 in motor_controller.current_motor_motion_type: 
-        
-            # TODO: Replace with a PI controller in the speed control mode (with position error feedback)
-            # Start thread for motor 1 (speed control)
-            log_buffers[1] = {
-                'target_angle': [], 'target_speed': [], 'time': [],
-                'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
-            }
+        # # if 101 in motor_controller.current_motor_motion_type:
+        #     # TODO: Replace with a PI controller in the speed control mode (with position error feedback)
+        #     # Start thread for motor 1 (speed control)
             t3 = threading.Thread(
                 target=motor_task_for_speed,
                 args=(
                     motor_controller,
-                    1,                  # motor_id
+                    101,                  # motor_id
                     speed_duration_sec,         # hold_duration
                     speed_amplitude_rad,        # amplitude_rad
                     speed_timestep_sec,         # timestep_sec
-                    log_buffers[1]
+                    log_buffers[101]
                 )
+        #         target=motor_task_for_position,
+        #         args=(
+        #             motor_controller,
+        #             101,                  # motor_id
+        #             +1,                  # direction
+        #             pos_amplitude_rad,        # amplitude_rad
+        #             pos_duration_sec,         # duration_sec
+        #             pos_speed_limit,         # speed_limit
+        #             pos_timestep_sec,         # timestep_sec
+        #             log_buffers[101]
+        #         )
             )
             threads.append(t3)
-
+        #     # A standalone thread for decoding sensor data in loop
+        #     # t4 = threading.Thread(
+        #     #     target=sensor_task,
+        #     #     args=()
+        #     # )
+        #     # threads.append(t4)
+        
 
 
         # Start and join all threads
@@ -414,4 +434,6 @@ if __name__ == "__main__":
                 plt.savefig(f'plots/motor_{motor_id}_closed_loop.png')
                 plt.close()
                 logging.info(f"Plot saved for motor {motor_id} at plots/motor_{motor_id}_closed_loop.png")
+    
+
 # endregion

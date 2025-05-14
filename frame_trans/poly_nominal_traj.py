@@ -11,7 +11,7 @@ class Piece:
 
     def __init__(self, duration=0.0, coeff_mat: np.ndarray=None):
         self.duration = duration
-        self.coeff_mat = np.array(coeff_mat, dtype=np.float) if coeff_mat is not None else np.zeros((3, 0))
+        self.coeff_mat = np.array(coeff_mat, dtype=np.float64) if coeff_mat is not None else np.zeros((3, 0))
         self.degree = self.get_degree()
         self.dim = self.get_dim()
 
