@@ -7,7 +7,7 @@ from joint_euclidean import JointEuclidean
 from poly_nominal_traj import Trajectory
 import numpy as np
 from matplotlib import pyplot as plt
-
+import pandas as pd # Import pandas library for handling CSV files
 
 #region example trajectory parameters
 durations = [1.07487, 3.48842, 0.423896, 1.2739]
@@ -41,7 +41,7 @@ class TrajWrapper:
         self.traj = Trajectory(durations=durations, coeff_mats=coeff_mats)
         self.traj.scale_duration(scale)   # scale the duration of the trajectory
         self.space_converter = JointEuclidean()
-    
+
     def get_total_duration(self):
         return self.traj.get_total_duration()
 
@@ -50,7 +50,7 @@ class TrajWrapper:
         euc_pos = self.traj.get_pos(t)
         euc_vel = self.traj.get_vel(t)
         return euc_pos, euc_vel
-    
+
     def get_joint_state(self, t):
         """ Get the expected Joint position and velocity at time t."""
         euc_pos, euc_vel = self.get_euclidean_state(t)
@@ -68,74 +68,125 @@ class TrajWrapper:
 if __name__ == "__main__":
     traj_wrapper = TrajWrapper(scale=1.)
     duration = traj_wrapper.get_total_duration()
-    print("Total Duration:", duration)    
+    print("Total Duration:", duration)
 
-    #region plot the motor velocities/position alongside time
-    # fig = plt.figure(figsize=(20, 16))
-    # # create 3 sub plots in fig
-    # ax1, ax2, ax3 = fig.subplots(3, 1, sharex=True)
-    
-    # for i in range(100):
-    #     t = i / (100 - 1.) * duration
-        
-    #     # Get the expected position and velocity at time t.#####
-    #     euc_pos, euc_vel = traj_wrapper.get_euclidean_state(t) #
-    #     joint_pos, joint_vel = traj_wrapper.get_joint_state(t) #
-    #     motor_pos, motor_vel = traj_wrapper.get_motor_state(t) #
-    #     # Get the expected position and velocity at time t.#####
-       
-    #     ax1.scatter(t, motor_pos[0], c='b', marker='o')
-    #     ax2.scatter(t, motor_pos[1], c='b', marker='o')
-    #     ax3.scatter(t, motor_pos[2], c='b', marker='o')
+    # Store position and velocity data
+    time_points = []
+    euc_positions = []
+    euc_velocities = []
+    joint_positions = []
+    joint_velocities = []
+    motor_positions = []
+    motor_velocities = []
 
-    #     if i % 20 == 0:
-    #         print(f"===== Expected Position and Velocity at Time: {t:.2f} =====")
-    #         print(f"t: {t:.2f}, eucld_pos: {euc_pos}, eucld_vel: {euc_vel}")
-    #         print(f"t: {t:.2f}, joint_pos: {joint_pos}, joint_vel: {joint_vel}")
-    #         print(f"t: {t:.2f}, motor_pos: {motor_pos}, motor_vel: {motor_vel}")
-    
-    # ax1.set_title('Rotation Motor Position vs Time')
-    # ax1.set_ylabel('Velocity (rad)')  # Adjust units
-    # ax1.legend()
-    # ax1.grid(True)
-    # ax2.set_title('Trolley Motor Position vs Time')
-    # ax2.set_ylabel('Velocity (rad)')  # Adjust units
-    # ax2.legend()
-    # ax2.grid(True)
-    # ax3.set_title('Lift Motor Poistion vs Time')
-    # ax3.set_ylabel('Velocity (rad)')  # Adjust units
-    # ax3.set_xlabel('Time (s)')  # Adjust units
-    # ax3.legend()
-    # ax3.grid(True)
+    # Define the desired frequency and time step
+    frequency = 20  # Hz
+    time_step = 1.0 / frequency # seconds
 
-    # plt.savefig("frame_trans/data/pos_vs_t.png")
-    # plt.show()
-    #endregion plot the motor velocities alongside time
-
-    #region plot the pos of shape (N, 3) on a 3D canvas
-    fig = plt.figure(figsize=(20, 16))
-    ax = fig.add_subplot(111, projection='3d')
-    for i in range(100):
-        t = i / (100 - 1.) * duration
-        
+    # Generate time points with a fixed time step
+    t = 0.0
+    while t <= duration:
         # Get the expected position and velocity at time t.#####
         euc_pos, euc_vel = traj_wrapper.get_euclidean_state(t) #
         joint_pos, joint_vel = traj_wrapper.get_joint_state(t) #
         motor_pos, motor_vel = traj_wrapper.get_motor_state(t) #
         # Get the expected position and velocity at time t.#####
-        
-        ax.scatter(euc_pos[0], euc_pos[1], euc_pos[2], marker='o', s=6, c='g', label='Position')
-        
-        if i % 20 == 0:
-            print(f"===== Expected Position and Velocity at Time: {t:.2f} =====")
-            print(f"t: {t:.2f}, eucld_pos: {euc_pos}, eucld_vel: {euc_vel}")
-            print(f"t: {t:.2f}, joint_pos: {joint_pos}, joint_vel: {joint_vel}")
-            print(f"t: {t:.2f}, motor_pos: {motor_pos}, motor_vel: {motor_vel}")
+
+        time_points.append(t)
+        euc_positions.append(euc_pos)
+        euc_velocities.append(euc_vel)
+        joint_positions.append(joint_pos)
+        joint_velocities.append(joint_vel)
+        motor_positions.append(motor_pos)
+        motor_velocities.append(motor_vel)
+
+        # Print information periodically (adjust the condition as needed)
+        if len(time_points) % (frequency * 2) == 0: # Print every 2 seconds of data
+             print(f"===== Expected Position and Velocity at Time: {t:.2f} =====")
+             print(f"t: {t:.2f}, eucld_pos: {euc_pos}, eucld_vel: {euc_vel}")
+             print(f"t: {t:.2f}, joint_pos: {joint_pos}, joint_vel: {joint_vel}")
+             print(f"t: {t:.2f}, motor_pos: {motor_pos}, motor_vel: {motor_vel}")
+
+
+        t += time_step
+
+    # Ensure the last point is included if it's exactly the duration
+    if time_points[-1] < duration:
+         t = duration
+         euc_pos, euc_vel = traj_wrapper.get_euclidean_state(t)
+         joint_pos, joint_vel = traj_wrapper.get_joint_state(t)
+         motor_pos, motor_vel = traj_wrapper.get_motor_state(t)
+         time_points.append(t)
+         euc_positions.append(euc_pos)
+         euc_velocities.append(euc_vel)
+         joint_positions.append(joint_pos)
+         joint_velocities.append(joint_vel)
+         motor_positions.append(motor_pos)
+         motor_velocities.append(motor_vel)
+
+
+    # Save data to CSV files
+    # Euclidean Space
+    df_euc_pos = pd.DataFrame(euc_positions, columns=['euc_pos_x', 'euc_pos_y', 'euc_pos_z'])
+    df_euc_vel = pd.DataFrame(euc_velocities, columns=['euc_vel_x', 'euc_vel_y', 'euc_vel_z'])
+    df_euc = pd.concat([pd.Series(time_points, name='time'), df_euc_pos, df_euc_vel], axis=1)
+    df_euc.to_csv('euclidean_state_vs_time_uniform.csv', index=False) # Added _uniform to the filename
+
+    # Joint Space
+    df_joint_pos = pd.DataFrame(joint_positions, columns=['joint_pos_1', 'joint_pos_2', 'joint_pos_3'])
+    df_joint_vel = pd.DataFrame(joint_velocities, columns=['joint_vel_1', 'joint_vel_2', 'joint_vel_3'])
+    df_joint = pd.concat([pd.Series(time_points, name='time'), df_joint_pos, df_joint_vel], axis=1)
+    df_joint.to_csv('joint_state_vs_time_uniform.csv', index=False) # Added _uniform to the filename
+
+    # Motor Space
+    df_motor_pos = pd.DataFrame(motor_positions, columns=['motor_pos_1', 'motor_pos_2', 'motor_pos_3'])
+    df_motor_vel = pd.DataFrame(motor_velocities, columns=['motor_vel_1', 'motor_vel_2', 'motor_vel_3'])
+    df_motor = pd.concat([pd.Series(time_points, name='time'), df_motor_pos, df_motor_vel], axis=1)
+    df_motor.to_csv('motor_state_vs_time_uniform.csv', index=False) # Added _uniform to the filename
+
+    print("\nExpected position and velocity data saved to:")
+    print("  euclidean_state_vs_time_uniform.csv")
+    print("  joint_state_vs_time_uniform.csv")
+    print("  motor_state_vs_time_uniform.csv")
+
+
+    # region plot the motor velocities/position alongside time (Optional: comment out if you only need CSV files)
+    # fig = plt.figure(figsize=(20, 16))
+    # # create 3 sub plots in fig
+    # ax1, ax2, ax3 = fig.subplots(3, 1, sharex=True)
+
+    # for i in range(len(time_points)):
+    #     t = time_points[i]
+
+    #     ax1.scatter(t, motor_positions[i][0], c='b', marker='o', s=6)
+    #     ax2.scatter(t, motor_positions[i][1], c='b', marker='o', s=6)
+    #     ax3.scatter(t, motor_positions[i][2], c='b', marker='o', s=6)
+
+    # ax1.set_title('Rotation Motor Position vs Time')
+    # ax1.set_ylabel('Position (rad)')  # Adjust units
+    # ax1.grid(True)
+    # ax2.set_title('Trolley Motor Position vs Time')
+    # ax2.set_ylabel('Position (rad)')  # Adjust units
+    # ax2.grid(True)
+    # ax3.set_title('Lift Motor Position vs Time')
+    # ax3.set_ylabel('Position (rad)')  # Adjust units
+    # ax3.set_xlabel('Time (s)')  # Adjust units
+    # ax3.grid(True)
+
+    # plt.savefig("frame_trans/data/pos_vs_t_uniform.png") # Added _uniform to the filename
+    # # plt.show() # Uncomment this line to display the plot
+
+    # endregion plot the motor velocities alongside time
+
+    # region plot the pos of shape (N, 3) on a 3D canvas (Optional: comment out if you only need CSV files)
+    fig = plt.figure(figsize=(20, 16))
+    ax = fig.add_subplot(111, projection='3d')
+    euc_positions_np = np.array(euc_positions) # Convert list to numpy array for plotting
+    ax.scatter(euc_positions_np[:, 0], euc_positions_np[:, 1], euc_positions_np[:, 2], marker='o', s=6, c='g', label='Position')
 
     ax.set_xlabel('X')
     ax.set_ylabel('Y')
     ax.set_zlabel('Z')
-    ax.set_title('Trajectory in Euclidean Space')
-    plt.savefig("frame_trans/data/traj_in_euclidean.png")
+    ax.set_title('Trajectory in Euclidean Space (Uniform Time Steps)') # Added description
     plt.show()
-    #endregion
+    # endregion
