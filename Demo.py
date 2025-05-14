@@ -176,6 +176,8 @@ def motor_task_for_speed(
         time_to_wait = start_time + elapsed_time + timestep_sec - time.time()
         if time_to_wait > 0:
             time.sleep(time_to_wait)
+        
+    
     # Stop the motor after test
     logging.info(f"Stopping motor {motor_id}...")
     motor_controller.disable_motor(motor_can_id=motor_id)
@@ -313,8 +315,12 @@ if __name__ == "__main__":
             motor_can_id=1,                       # Motor Original ID
             target_can_id=101                       # New CAN ID
         )
-        time.sleep(1.0)  # Wait for the change to take effect
-        
+        time.sleep(2.0)  # Wait for the change to take effect
+        Cybergear.read_mechPos(
+            motor_controller,
+            motor_can_id=101,                    
+        )
+        logging.info(f'Reading mechpos... on motor 101')
         # Start thread for cybergear 100 (position and velocity control)
         if 100 in motor_controller.current_motor_motion_type:
             t1 = threading.Thread(
@@ -381,12 +387,6 @@ if __name__ == "__main__":
         #         )
             )
             threads.append(t3)
-        #     # A standalone thread for decoding sensor data in loop
-        #     # t4 = threading.Thread(
-        #     #     target=sensor_task,
-        #     #     args=()
-        #     # )
-        #     # threads.append(t4)
         
 
 

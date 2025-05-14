@@ -25,23 +25,16 @@ CMD_ENABLE = 0x03
 CMD_DISABLE = 0x04
 CMD_SETZERO = 0x06
 CMD_PWRITE = 0x12
-CMD_READ   = 0x17
+CMD_PREAD  = 0x11
 CMD_SETID = 0x07
 
 INDEX_MODE = 0x0570
 INDEX_VEC = 0x0A70
 INDEX_POS = 0x1670
-INDEX_CUR = 0x1870
-INDEX_POSKP = 0x1470
-INDEX_VECKP = 0x0B70
-INDEX_VECKI = 0x0C70
-INDEX_CURKP = 0x0D70
-INDEX_CURKI = 0x0E70
 INDEX_VECLT = 0x1770
 INDEX_CURLT = 0x1870
-INDEX_TORLT = 0x1F70
-INDEX_MECH_POS = 0x0170
-INDEX_MECH_VEC = 0x0270
+INDEX_MECH_POS = 0x1970
+INDEX_MECH_VEC = 0x1B70
 INDEX_CIRCLE = 0x1D70
 
 P_MIN = -12.5
@@ -140,8 +133,7 @@ class Cybergear:
         time.sleep(1)
         if self.serial_port.in_waiting:
             response_data = self.serial_port.read(self.serial_port.in_waiting)
-            response_hex_string = response_data.hex(' ')
-            # print(f"Received CAN data: {response_hex_string}")  # Print received CAN data
+            response_hex_string = response_data.hex(' ')  # Print received CAN data
             discovered_motors = self._analyze_raw(response_hex_string)
             if not discovered_motors:
                 raise Exception("No available motors found")
@@ -173,6 +165,7 @@ class Cybergear:
             + f"{motor_can_id:08b}"      # motor_can_id, 8 bits
             + "100"                      # 3 bits
         )
+        # print(f"withX:{communication_type:X}, with 8b:{communication_type:08b}")
         motor_can_id_int = int(motor_can_id_bin, 2)
         hex_str = f"{motor_can_id_int:08X}"
         return ' '.join([hex_str[i:i+2] for i in range(0, len(hex_str), 2)])
@@ -271,6 +264,14 @@ class Cybergear:
         data_length = '08'
         data = '00 00 00 00 00 00 00 00'
         return f'{can_id_comm_part} {data_length} {data}'
+    
+    def _generate_pread_payload_hex(self, motor_can_id: int, parameter_index: int) -> str:
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_PREAD, motor_can_id, target_can_id=0)
+        data_length = '08'
+        index_hex = format(parameter_index, '04x')
+        index_part = f'{index_hex[:2]} {index_hex[2:]}'
+        payload_data_hex = f'{index_part} 00 00 00'  
+        return f'{can_id_comm_part} {data_length} {payload_data_hex}'
 
     def _generate_motion_mix_payload_hex(self, motor_can_id: int, t_ref: float, p_ref: float, v_ref: float, Kp: float, Kd: float) -> str:
         hex_t_ref_u16 = self._float_to_uint16_hex_pos(t_ref)
@@ -378,6 +379,7 @@ class Cybergear:
         can_payload_hex = self._generate_disable_payload_hex(motor_can_id)
         at_command_hex = self._build_at_command_hex(can_payload_hex)
         self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
+        self._read_and_print_can_data()
 
     def set_zero_position(self, motor_can_id: int):
         can_payload_hex = self._generate_set_zero_position_payload_hex(motor_can_id)
@@ -391,8 +393,15 @@ class Cybergear:
         at_command_hex = self._build_at_command_hex(can_payload_hex)
         self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
         logging.debug(f"Set CAN ID command: {at_command_hex}")
-        # self._read_and_print_can_data()
+        self._read_and_print_can_data()
 
+    def read_mechPos(self, motor_can_id: int):
+        can_payload_hex = self._generate_pread_payload_hex(motor_can_id, INDEX_MECH_POS)
+        at_command_hex = self._build_at_command_hex(can_payload_hex)
+        self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
+        logging.debug(f"Read single parameter command: {at_command_hex}")
+        # Read and print returned CAN data
+        self._read_and_print_can_data()
 
     def set_motion_target(self, motor_can_id: int, target_angle_rad: float, target_velocity_rad_s: float, Kp: float, Kd: float):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.MOTION:
@@ -422,15 +431,14 @@ class Cybergear:
 
     def set_speed_target(self, motor_can_id: int, target_speed_rad_s: float, current_limit_a: float = 23.0):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.SPEED:
-            print(f"Motor {motor_can_id} not in speed mode yet")
+            logging.info(f"Motor {motor_can_id} not in speed mode yet")
             can_payload_mode_switch = self._generate_speed_mode_payload_hex(
                 motor_can_id,
                 parameter_index=INDEX_MODE
             )
             at_command_mode_switch_hex = self._build_at_command_hex(can_payload_mode_switch)
             self.send_command(self.serial_port, at_command_mode_switch_hex, lock=self.serial_lock)
-            # print(f"command: {at_command_mode_switch_hex}")
-            print(f"Motor {motor_can_id} switched to speed mode")
+            logging.info(f"Motor {motor_can_id} switched to speed mode")
             self.current_motor_motion_type[motor_can_id] = MotionType.SPEED
             self.enable_motor(motor_can_id)
 
@@ -512,28 +520,77 @@ class Cybergear:
                             can_id_hex = int.from_bytes(can_id_bytes, byteorder='big', signed=False) # get the canid as int
                             can_id = can_id_hex // 8
                             data = frame[7:15]
+
                             if len(data) == 8:
-                                angle_raw = int.from_bytes(data[0:2], byteorder='big', signed=False)
-                                speed_raw = int.from_bytes(data[2:4], byteorder='big', signed=False)
-                                torque_raw = int.from_bytes(data[4:6], byteorder='big', signed=False)
-                                temp_raw = int.from_bytes(data[6:8], byteorder='big', signed=False)
-                                angle = (angle_raw / 65535) * (8 * np.pi) - 4 * np.pi
-                                speed = (speed_raw / 65535) * 60 - 30
-                                torque = (torque_raw / 65535) * 24 - 12
-                                temp = temp_raw / 10
-                                logging.debug(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} C")
-                                # Store by CAN ID
-                                if can_id not in self.sensor_angle_log:
-                                    self.sensor_angle_log[can_id] = []
-                                    self.sensor_speed_log[can_id] = []
-                                    self.sensor_time_log[can_id] = []
-                                self.sensor_angle_log[can_id].append(angle)
-                                self.sensor_speed_log[can_id].append(speed)
-                                self.sensor_time_log[can_id].append(time.time())
+                                # Check the third byte of the frame (buffer[2])
+                                # If the third byte is 14, 10
+                                if len(frame) > 2 and (frame[2] == 0x14 or frame[2] == 0x10):
+                                    # Extract data from the frame
+                                    angle_raw = int.from_bytes(data[0:2], byteorder='big', signed=False)
+                                    speed_raw = int.from_bytes(data[2:4], byteorder='big', signed=False)
+                                    torque_raw = int.from_bytes(data[4:6], byteorder='big', signed=False)
+                                    temp_raw = int.from_bytes(data[6:8], byteorder='big', signed=False)
+
+                                    angle = (angle_raw / 65535) * (8 * np.pi) - 4 * np.pi
+                                    speed = (speed_raw / 65535) * 60 - 30
+                                    torque = (torque_raw / 65535) * 24 - 12
+                                    temp = temp_raw / 10
+
+                                    logging.debug(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} C")
+
+                                    # Store by CAN ID
+                                    if can_id not in self.sensor_angle_log:
+                                        self.sensor_angle_log[can_id] = []
+                                        self.sensor_speed_log[can_id] = []
+                                        self.sensor_time_log[can_id] = []
+                                    # Only store angle and speed for this case
+                                    self.sensor_angle_log[can_id].append(angle)
+                                    self.sensor_speed_log[can_id].append(speed)
+                                    self.sensor_time_log[can_id].append(time.time())
+
+                                elif len(frame) > 2 and frame[2] == 0x88:
+                                    # New handling for 0x88 - treat last 4 bytes of data as float
+                                    if len(data) >= 4:
+                                        float_bytes = data[4:8] # Get the last 4 bytes of data
+                                        try:
+                                            # Unpack as a single-precision float (little-endian)
+                                            position_float = struct.unpack('<f', float_bytes)[0]
+                                            logging.info(f"[SENSOR][CANID={can_id}] Position (Float): {position_float} rad")
+
+                                            # Store by CAN ID (assuming position is stored in angle log)
+                                            if can_id not in self.sensor_angle_log:
+                                                self.sensor_angle_log[can_id] = []
+                                                self.sensor_speed_log[can_id] = [] # Initialize even if not used
+                                                self.sensor_time_log[can_id] = []
+                                            self.sensor_angle_log[can_id].append(position_float)
+                                            # You might want to store speed/torque/temp as None or 0 for this frame type
+                                            self.sensor_speed_log[can_id].append(None) # Or 0 depending on your needs
+                                            self.sensor_time_log[can_id].append(time.time())
+
+                                        except struct.error as e:
+                                            logging.error(f"Failed to unpack float from bytes: {float_bytes.hex(' ')} - {e}")
+                                    else:
+                                        logging.warning(f"Data length less than 4 bytes for 0x88 frame, cannot extract float. Data: {data.hex(' ')}")
+
+                                else:
+                                    # Handle other possible values of buffer[2] or frames shorter than 3 bytes
+                                    logging.debug(f"Unknown frame type (buffer[2]): {frame[2] if len(frame) > 2 else 'N/A'}")
+                                    # You might want to process or skip these frames
+                                    # For now, we just log a warning
+
+                            else:
+                                logging.warning(f"Data length is not 8 bytes. Data: {data.hex(' ')}")
+
+                        else:
+                            logging.warning(f"Frame length less than 15 bytes. Frame: {frame.hex(' ')}")
+
                         idx = end_idx + 2
                     else:
-                        break
+                        # No end delimiter found, break to avoid infinite loop on partial frame
+                        logging.warning("Partial frame received, no end delimiter found.")
+                        break # Exit the loop
                 else:
+                    # Not the start of a frame, move to the next byte
                     idx += 1
 
     # endregion
