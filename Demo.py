@@ -32,13 +32,13 @@ def motor_task_for_motion(
     logging.info(f"Enabling motor {motor_id}...")
     motor_controller.enable_motor(motor_can_id=motor_id)
     # Sine wave phase
-    logging.info(f"Motor {motor_id}: Applying sine wave signal...")
+    logging.info(f"Motor {motor_id}: Applying sine wave speed signal...")
     while elapsed_time < duration_sec:
         current_time = time.time()
         elapsed_time = current_time - start_time
         # Calculate target velocity and angle for sine wave
-        target_velocity_rad_s = - direction * amplitude_rad * angular_frequency_rad_s * np.sin(angular_frequency_rad_s * elapsed_time)
-        target_angle_rad = direction * amplitude_rad * np.cos(angular_frequency_rad_s * elapsed_time)
+        target_velocity_rad_s = direction * amplitude_rad * angular_frequency_rad_s * np.cos(angular_frequency_rad_s * elapsed_time)
+        target_angle_rad = direction * amplitude_rad * np.sin(angular_frequency_rad_s * elapsed_time)
         # Send motion command to motor
         motor_controller.set_motion_target(
             motor_can_id=motor_id,
@@ -64,11 +64,11 @@ def motor_task_for_motion(
         if time_to_wait > 0:
             time.sleep(time_to_wait)
 
-    # Step signal: move -step_amplitude_rad relative to end position
-    logging.debug(f"Motor {motor_id}: Applying {direction * -step_amplitude_rad} rad step signal...")
-    wave_end_pos = direction * amplitude_rad * np.cos(angular_frequency_rad_s * duration_sec)
+    # Step signal: move - step_amplitude_rad relative to end position
+    logging.debug(f"Motor {motor_id}: Applying {direction * - mix_step_amplitude_rad} rad step signal...")
+    wave_end_pos = direction * amplitude_rad * np.sin(angular_frequency_rad_s * duration_sec)
     step_start_time = time.time()
-    target_angle_rad = wave_end_pos - direction * step_amplitude_rad
+    target_angle_rad = wave_end_pos - direction * mix_step_amplitude_rad
     target_velocity_rad_s = 0.0
     while time.time() - step_start_time < 1.0:
         current_time = time.time()
@@ -94,7 +94,7 @@ def motor_task_for_motion(
         time.sleep(timestep_sec)
 
     # Step signal: return to previous end position
-    logging.debug(f"Motor {motor_id}: Applying {-direction * -step_amplitude_rad} rad step signal to original pos...")
+    logging.debug(f"Motor {motor_id}: Applying {-direction * - mix_step_amplitude_rad} rad step signal to original pos...")
     step_start_time = time.time()
     target_angle_rad = wave_end_pos
     target_velocity_rad_s = 0.0
@@ -147,25 +147,29 @@ def motor_task_for_speed(
     logging.info(f"Enabling motor {motor_id}...")
     motor_controller.enable_motor(motor_can_id=motor_id)
     # Continuous speed control phase
-    logging.info(f"Motor {motor_id}: Applying sine speed signal traj...")
+    logging.info(f"Motor {motor_id}: Applying sine wave speed signal...")
 
     while elapsed_time < duration_sec:
         current_time = time.time()
         elapsed_time = current_time - start_time
         # Calculate target angle for sine wave
-        target_angle_speed = 1 * amplitude_rad * np.sin(2 * np.pi * elapsed_time / duration_sec)
-        logging.debug(f"Motor {motor_id}: Target speed (rad/s): {target_angle_speed}")
+        target_angle_speed_rad_s = 1 * amplitude_rad * np.sin(2 * np.pi * elapsed_time / duration_sec)
+        # Calculate target angle for speed control using integration
+        target_angle_rad = -1 * amplitude_rad * np.cos(2 * np.pi * elapsed_time / duration_sec)
+        logging.debug(f"[COMMAND][CANID={motor_id}] Target speed (rad/s): {target_angle_speed_rad_s}")
         # Send speed command to motor
         motor_controller.set_speed_target(
             motor_can_id=motor_id,
-            target_speed_rad_s=target_angle_speed
+            target_speed_rad_s=target_angle_speed_rad_s
         )
-        log_buffer['target_speed'].append(target_angle_speed)
+        log_buffer['target_angle'].append(target_angle_rad) # Placeholder for target angle. TODO: Implement if needed
+        log_buffer['target_speed'].append(target_angle_speed_rad_s)
         log_buffer['time'].append(current_time)
         # Log latest sensor data if available
         if (motor_id in motor_controller.sensor_speed_log and
             motor_controller.sensor_speed_log[motor_id] and
             motor_controller.sensor_time_log[motor_id]):
+            log_buffer.setdefault('sensor_angle', []).append(motor_controller.sensor_angle_log[motor_id][-1])
             log_buffer.setdefault('sensor_speed', []).append(motor_controller.sensor_speed_log[motor_id][-1])
             log_buffer.setdefault('sensor_time', []).append(motor_controller.sensor_time_log[motor_id][-1])
         # Wait for next control cycle
@@ -214,12 +218,14 @@ def motor_task_for_position(
             speed_limit_rad_s=speed_limit,
         )
         log_buffer['target_angle'].append(target_angle_rad)
+        log_buffer['target_speed'].append(0)  # Placeholder for target speed. TODO: Implement if needed
         log_buffer['time'].append(current_time)
         # Log latest sensor data if available
         if (motor_id in motor_controller.sensor_angle_log and
             motor_controller.sensor_angle_log[motor_id] and
             motor_controller.sensor_time_log[motor_id]):
             log_buffer.setdefault('sensor_angle', []).append(motor_controller.sensor_angle_log[motor_id][-1])
+            log_buffer.setdefault('sensor_speed', []).append(motor_controller.sensor_speed_log[motor_id][-1])
             log_buffer.setdefault('sensor_time', []).append(motor_controller.sensor_time_log[motor_id][-1])
             data_event.set()  # Notify main thread that new data is available
         # Wait for next control cycle
@@ -235,7 +241,7 @@ def motor_task_for_position(
 
 if __name__ == "__main__":
     # Set up logging
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+    logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
     # Suppress matplotlib/PIL debug output
     logging.getLogger('matplotlib').setLevel(logging.WARNING)
     logging.getLogger('matplotlib.font_manager').setLevel(logging.WARNING)
@@ -243,6 +249,10 @@ if __name__ == "__main__":
 
     serial_port_name = "COM5"  # Serial port name, change to your actual port
     data_event = threading.Event()
+    # Logger parameters
+    log_buffers = {}                   # Dictionary to store log buffers for each motor
+    threads = []                       # List to store thread objects
+    
     try:
         # Create Cybergear instance
         # Cybergear(baud_rate: int, port: str, timeout: int=1)
@@ -250,7 +260,12 @@ if __name__ == "__main__":
         #   port: serial port name (e.g., "COM5" or "/dev/ttyUSB0")
         #   timeout: serial timeout in seconds (default 1)
         motor_controller = Cybergear(baud_rate=921600, port=serial_port_name)
-
+        # Create logger for all motors
+        for motor_id in [100, 102]:
+            log_buffers[motor_id] = {
+                'target_angle': [], 'target_speed': [], 'time': [],
+                'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
+            }
         # Log detected motors
         logging.info(f"Detected motors: {list(motor_controller.current_motor_motion_type.keys())}")
 
@@ -258,34 +273,42 @@ if __name__ == "__main__":
         mix_amplitude_rad = np.pi / 2          # Sine wave amplitude (radians)
         mix_frequency_hz = 0.5                 # Sine wave frequency (Hz)
         mix_duration_sec = 6.0                 # Sine wave duration (seconds)
-        mix_timestep_sec = 0.02                # Control loop timestep (seconds)
+        mix_timestep_sec = 0.05                # Control loop timestep (seconds)
         mix_angular_frequency_rad_s = 2 * np.pi * mix_frequency_hz  # Angular frequency (rad/s)
-        Kp_gain_100 = 2.0                  # Position loop proportional gain
-        Kd_gain_100 = 0.2                  # Velocity loop proportional gain
-        Kp_gain_102 = 3.0                  # Position loop proportional gain
-        Kd_gain_102 = 0.3                  # Velocity loop proportional gain
+        Kp_gain_100 = 2.0                      # Position loop proportional gain
+        Kd_gain_100 = 0.4                      # Velocity loop proportional gain
+        Kp_gain_102 = 2.0                      # Position loop proportional gain
+        Kd_gain_102 = 0.4                      # Velocity loop proportional gain
         mix_step_amplitude_rad = 1.0           # Step signal amplitude (radians)
         # Speed task parameters
-        speed_amplitude_rad = 30               # Speed amplitude (radians)
-        speed_frequency_hz = 0.5                 # Speed frequency (Hz)
-        speed_duration_sec = 20.0          # Hold duration (seconds, optional)
-        speed_timestep_sec = 0.5                # Control loop timestep (seconds)
+        speed_amplitude_rad = np.pi * 4        # Speed amplitude (radians)
+        speed_frequency_hz = 0.5               # Speed frequency (Hz)
+        speed_duration_sec = 15.0              # Hold duration (seconds, optional)
+        speed_timestep_sec = 0.2               # Control loop timestep (seconds)
         # Position task parameters
-        pos_amplitude_rad = np.pi * 2               # Position amplitude (radians)
+        pos_amplitude_rad = np.pi * 2          # Position amplitude (radians)
         pos_frequency_hz = 0.1                 # Position frequency (Hz)
         pos_duration_sec = 6.0                 # Position duration (seconds)
         pos_timestep_sec = 0.05                # Control loop timestep (seconds)
-        pos_speed_limit = 1                   # Speed limit (rad/s)
-        # Logger parameters
-        log_buffers = {}                   # Dictionary to store log buffers for each motor
-        threads = []                       # List to store thread objects
+        pos_speed_limit = 1                    # Speed limit (rad/s)
+
+
+        logging.info("Setting zero position for all detected motors...")
+        # Set zero position for all detected motors and motor with CAN ID 1
+        for motor_id in motor_controller.current_motor_motion_type.keys():
+            Cybergear.set_zero_position(
+                motor_controller,
+                motor_can_id=motor_id,              # Motor ID
+            )
+            logging.info(f"Motor {motor_id} zero position set.")
+        # Set zero position for motor 1
+        Cybergear.set_zero_position(
+            motor_controller,
+            motor_can_id=1,                         # Motor ID
+        )
 
         # Start thread for cybergear 100 (position and velocity control)
         if 100 in motor_controller.current_motor_motion_type:
-            log_buffers[100] = {
-                'target_angle': [], 'target_speed': [], 'time': [],
-                'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
-            }
             t1 = threading.Thread(
                 target=motor_task_for_motion,
                 args=(
@@ -305,10 +328,6 @@ if __name__ == "__main__":
 
         # Cybergear 102 (position and velocity control)
         if 102 in motor_controller.current_motor_motion_type:
-            log_buffers[102] = {
-                'target_angle': [], 'target_speed': [], 'time': [],
-                'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
-            }
             t2 = threading.Thread(
                 target=motor_task_for_motion,
                 args=(
@@ -332,19 +351,23 @@ if __name__ == "__main__":
         
             # TODO: Replace with a PI controller in the speed control mode (with position error feedback)
             # Start thread for motor 1 (speed control)
-            log_buffers[1] = {'target_speed': [], 'time': [], 'sensor_speed': [], 'sensor_time': []}
+            log_buffers[1] = {
+                'target_angle': [], 'target_speed': [], 'time': [],
+                'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
+            }
             t3 = threading.Thread(
                 target=motor_task_for_speed,
                 args=(
                     motor_controller,
                     1,                  # motor_id
                     speed_duration_sec,         # hold_duration
-                    speed_amplitude_rad,                # amplitude_rad
+                    speed_amplitude_rad,        # amplitude_rad
                     speed_timestep_sec,         # timestep_sec
                     log_buffers[1]
                 )
             )
             threads.append(t3)
+
 
 
         # Start and join all threads
@@ -354,39 +377,41 @@ if __name__ == "__main__":
             t.join()
 
     except Exception as e:
+        # Handle exceptions and log errors
         logging.error(f"An error occurred during example execution: {e}")
+        
 
     finally:
         # Always close serial port and save plots
         if 'motor_controller' in locals() and motor_controller.serial_port and motor_controller.serial_port.isOpen():
             logging.info("Closing serial port...")
             motor_controller.close_serial_port()
-            # TODO: Debug the following plotting code
-            # # Plot and save results for each motor
-            # for motor_id, buf in log_buffers.items():
-            #     if not buf['time'] or not buf['sensor_time']:
-            #         continue
-            #     t0 = min(buf['time'][0], buf['sensor_time'][0])
-            #     t_target = [x - t0 for x in buf['time']]
-            #     t_sensor = [x - t0 for x in buf['sensor_time']]
+            # Plot and save results for each motor
+            for motor_id, buf in log_buffers.items():
+                if not buf['time'] or not buf['sensor_time']:
+                    continue
+                t0 = min(buf['time'][0], buf['sensor_time'][0])
+                t_target = [x - t0 for x in buf['time']]
+                t_sensor = [x - t0 for x in buf['sensor_time']]
 
-            #     plt.figure(figsize=(12, 6))
-            #     plt.subplot(2, 1, 1)
-            #     plt.plot(t_target, buf['target_angle'], label='Target Angle (rad)')
-            #     plt.plot(t_sensor, buf['sensor_angle'], label='Sensor Angle (rad)')
-            #     plt.legend()
-            #     plt.ylabel('Angle (rad)')
-            #     plt.title(f'Motor {motor_id} Closed-loop Angle Tracking')
-            #     plt.subplot(2, 1, 2)
-            #     plt.plot(t_target, buf['target_speed'], label='Target Speed (rad/s)')
-            #     plt.plot(t_sensor, buf['sensor_speed'], label='Sensor Speed (rad/s)')
-            #     plt.legend()
-            #     plt.ylabel('Speed (rad/s)')
-            #     plt.xlabel('Time (s)')
-            #     plt.title(f'Motor {motor_id} Closed-loop Speed Tracking')
-            #     plt.tight_layout()
-            #     import os
-            #     os.makedirs('plots', exist_ok=True)
-            #     plt.savefig(f'plots/motor_{motor_id}_closed_loop.png')
-            #     plt.close()
+                plt.figure(figsize=(12, 6))
+                plt.subplot(2, 1, 1)
+                plt.plot(t_target, buf['target_angle'], label='Target Angle (rad)')
+                plt.plot(t_sensor, buf['sensor_angle'], label='Sensor Angle (rad)')
+                plt.legend()
+                plt.ylabel('Angle (rad)')
+                plt.title(f'Motor {motor_id} Closed-loop Angle Tracking')
+                plt.subplot(2, 1, 2)
+                plt.plot(t_target, buf['target_speed'], label='Target Speed (rad/s)')
+                plt.plot(t_sensor, buf['sensor_speed'], label='Sensor Speed (rad/s)')
+                plt.legend()
+                plt.ylabel('Speed (rad/s)')
+                plt.xlabel('Time (s)')
+                plt.title(f'Motor {motor_id} Closed-loop Speed Tracking')
+                plt.tight_layout()
+                import os
+                os.makedirs('plots', exist_ok=True)
+                plt.savefig(f'plots/motor_{motor_id}_closed_loop.png')
+                plt.close()
+                logging.info(f"Plot saved for motor {motor_id} at plots/motor_{motor_id}_closed_loop.png")
 # endregion

@@ -25,6 +25,8 @@ CMD_ENABLE = 0x03
 CMD_DISABLE = 0x04
 CMD_SETZERO = 0x06
 CMD_PWRITE = 0x12
+CMD_READ   = 0x17
+CMD_SETID = 0x07
 
 INDEX_MODE = 0x0570
 INDEX_VEC = 0x0A70
@@ -64,9 +66,9 @@ MST_CAN_ID = 0xFF
 # └───────────────────────────────────────────────┘
 class MotionType(Enum):
     MOTION = 0      # Motion control mode:  
-    CURRENT = 1     # Current mode:         
+    POSITION = 1     # Position mode:         
     SPEED = 2       # Speed mode:           
-    POSITION = 3    # Position mode:        
+    CURRENT = 3    # Current mode:        
 
 class Cybergear:
     def __init__(self, baud_rate: int = 921600, port: str = "auto", timeout: int = 1):
@@ -263,8 +265,14 @@ class Cybergear:
 
     def _generate_set_zero_position_payload_hex(self, motor_can_id: int) -> str:
         can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_SETZERO, motor_can_id)
-        data_length = '01'
-        data = '01'
+        data_length = '08'
+        data = '01 01 00 00 00 00 00 00'
+        return f'{can_id_comm_part} {data_length} {data}'
+    
+    def _generate_set_canid_payload_hex(self, motor_can_id: int) -> str:
+        can_id_comm_part = self._generate_can_id_and_comm_hex(CMD_SETID, motor_can_id)
+        data_length = '08'
+        data = '00 00 00 00 00 00 00 00'
         return f'{can_id_comm_part} {data_length} {data}'
 
     def _generate_motion_mix_payload_hex(self, motor_can_id: int, t_ref: float, p_ref: float, v_ref: float, Kp: float, Kd: float) -> str:
@@ -329,8 +337,7 @@ class Cybergear:
             ser.open()
         if log_command:
             logging.debug(f"[COMMAND][SEND] {hex_data}")
-        # Read and print returned CAN data
-        self._read_and_print_can_data()
+        
 
     @staticmethod
     def _analyze_raw(raw_data: str) -> list:
@@ -379,6 +386,7 @@ class Cybergear:
         can_payload_hex = self._generate_set_zero_position_payload_hex(motor_can_id)
         at_command_hex = self._build_at_command_hex(can_payload_hex)
         self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
+        logging.debug(f"Set zero position command: {at_command_hex}")
         self._read_and_print_can_data()  # Read and print returned CAN data
 
     def set_motion_target(self, motor_can_id: int, target_angle_rad: float, target_velocity_rad_s: float, Kp: float, Kd: float):
@@ -403,6 +411,8 @@ class Cybergear:
         self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
         self.current_motor_motion_type[motor_can_id] = MotionType.MOTION
         self._last_command_time = time.time()
+        # Read and print returned CAN data
+        self._read_and_print_can_data()
 
     def set_speed_target(self, motor_can_id: int, target_speed_rad_s: float, current_limit_a: float = 23.0):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.SPEED:
@@ -435,6 +445,9 @@ class Cybergear:
         at_command_speed_hex = self._build_at_command_hex(can_payload_speed)
         # print(f"Speed command: {at_command_speed_hex}")
         self.send_command(self.serial_port, at_command_speed_hex, lock=self.serial_lock)
+        # Read and print returned CAN data
+        self._read_and_print_can_data()
+        
 
     def set_position_target(self, motor_can_id: int, target_position_rad: float, speed_limit_rad_s: float = 1.0):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.POSITION:
@@ -460,6 +473,8 @@ class Cybergear:
         )
         at_command_position_hex = self._build_at_command_hex(can_payload_position)
         self.send_command(self.serial_port, at_command_position_hex, lock=self.serial_lock)
+        # Read and print returned CAN data
+        self._read_and_print_can_data()
 
     # endregion
 
@@ -501,7 +516,7 @@ class Cybergear:
                                 speed = (speed_raw / 65535) * 60 - 30
                                 torque = (torque_raw / 65535) * 24 - 12
                                 temp = temp_raw / 10
-                                logging.info(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} °C")
+                                logging.debug(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} °C")
                                 # Store by CAN ID
                                 if can_id not in self.sensor_angle_log:
                                     self.sensor_angle_log[can_id] = []
