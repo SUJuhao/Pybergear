@@ -549,6 +549,7 @@ class Cybergear:
                                     self.sensor_time_log[can_id].append(time.time())
 
                                 elif len(frame) > 2 and frame[2] == 0x88:
+                                    logging.info(f"[SENSOR][CANID={can_id}] Received 0x88 frame")
                                     # New handling for 0x88 - treat last 4 bytes of data as float
                                     if len(data) >= 4:
                                         float_bytes = data[4:8] # Get the last 4 bytes of data
@@ -558,14 +559,14 @@ class Cybergear:
                                             logging.info(f"[SENSOR][CANID={can_id}] Position (Float): {position_float} rad")
 
                                             # Store by CAN ID (assuming position is stored in angle log)
-                                            if can_id not in self.sensor_angle_log:
-                                                self.sensor_angle_log[can_id] = []
-                                                self.sensor_speed_log[can_id] = [] # Initialize even if not used
-                                                self.sensor_time_log[can_id] = []
-                                            self.sensor_angle_log[can_id].append(position_float)
+                                            if 103 not in self.sensor_angle_log:
+                                                self.sensor_angle_log[103] = []
+                                                self.sensor_speed_log[103] = [] # Initialize even if not used
+                                                self.sensor_time_log[103] = []
+                                            self.sensor_angle_log[103].append(position_float)
                                             # You might want to store speed/torque/temp as None or 0 for this frame type
-                                            self.sensor_speed_log[can_id].append(None) # Or 0 depending on your needs
-                                            self.sensor_time_log[can_id].append(time.time())
+                                            self.sensor_speed_log[103].append(None) # Or 0 depending on your needs
+                                            self.sensor_time_log[103].append(time.time())
 
                                         except struct.error as e:
                                             logging.error(f"Failed to unpack float from bytes: {float_bytes.hex(' ')} - {e}")
