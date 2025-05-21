@@ -6,9 +6,9 @@ class JointEuclidean:
     def __init__(self):
         """ euclidean space <==> joint space <==> motor space """
         # ontology parameters
-        self.joint_start = np.array([-math.pi/2, 0.65, 1.7])
+        self.joint_start = np.array([-math.pi/2, 0.425, 0.7])
         # from joint space to motor space
-        self.gear_ratio = np.array([1.0, 1.0, 1.0])
+        self.gear_ratio = np.array([-0.00280, -0.01615, 2.5*1e-4])
 
     def pos_euclidean_to_joint(self, euc_pos: np.ndarray) -> np.ndarray:
         """

@@ -66,7 +66,10 @@ class TrajWrapper:
 
 
 if __name__ == "__main__":
+    ## NOTE scale shall be 50. for real crane deployment NOTE ##
     traj_wrapper = TrajWrapper(scale=1.)
+    ## NOTE scale shall be 50. for real crane deployment NOTE ##
+
     duration = traj_wrapper.get_total_duration()
     print("Total Duration:", duration)
 
