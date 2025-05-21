@@ -565,7 +565,7 @@ def motor_task_for_speed(
         # Calculate target angle for sine wave 
         target_angle_speed_rad_s = 1 * amplitude_rad * np.sin(2 * np.pi * elapsed_time / duration_sec)
         # Calculate target angle for speed control using integration
-        target_angle_rad = np.pi * 4 - 1 * amplitude_rad * np.cos(2 * np.pi * elapsed_time / duration_sec)
+        target_angle_rad =  - 1 * amplitude_rad * np.cos(2 * np.pi * elapsed_time / duration_sec)
         logging.debug(f"[COMMAND][CANID={motor_id}] Target speed (rad/s): {target_angle_speed_rad_s}")
         # Send speed command to motor
         motor_controller.set_speed_target(
@@ -655,17 +655,17 @@ def motor_task_for_position(
 # region Main function
 if __name__ == "__main__":
     # Set up logging
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+    logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
     # Suppress matplotlib/PIL debug output
     logging.getLogger('matplotlib').setLevel(logging.WARNING)
     logging.getLogger('matplotlib.font_manager').setLevel(logging.WARNING)
     logging.getLogger('PIL.PngImagePlugin').setLevel(logging.WARNING)
 
-    serial_port_name = "COM5"  # Serial port name, change to your actual port
+    serial_port_name = "COM6"  # Serial port name, change to your actual port
     data_event = threading.Event()
     # Logger parameters
     threads = []                       # List to store thread objects
-
+    task_direction = 1 # +1 for traj following, -1 for back to origin
     # Read CSV file for trajectory data
     logging.info("Importing trajectory data from CSV file...")
     csv_file = 'frame_trans/motor_state_vs_time_uniform.csv'
@@ -688,11 +688,16 @@ if __name__ == "__main__":
         # NOTE: But it will reset its CAN ID to 101, and the next run will be able to move it.
         # ============================================================
 
-        Kp_gain_100 = 3.0                      # Position loop proportional gain
-        Kd_gain_100 = 0.4                      # Velocity loop proportional gain
-        Kp_gain_102 = 3.0                      # Position loop proportional gain
-        Kd_gain_102 = 0.4                      # Velocity loop proportional gain
+        # Kp_gain_Trolley = 3.0                      # Position loop proportional gain
+        # Kd_gain_Trolley = 0.2                     # Velocity loop proportional gain
+        # Kp_gain_Lifting = 1.5                      # Position loop proportional gain
+        # Kd_gain_Lifting = 0.5                      # Velocity loop proportional gain
 
+        # ============================================================
+
+        GearRatio_Lifting = -1/0.00025 # Unit is radian per meter 
+        GearRatio_Rotation = -1/0.0028 # Unit is radian per meter
+        GearRatio_Trolley = -1/0.01615 # Unit is radian per meter
         '''
         # ============================================================
         # Uncomment the following lines to set the motor parameters 
@@ -700,12 +705,12 @@ if __name__ == "__main__":
         # ============================================================
         '''
         # # Motion task parameters
-        # mix_amplitude_rad = np.pi / 2          # Sine wave amplitude (radians)
-        # mix_frequency_hz = 0.5                 # Sine wave frequency (Hz)
-        # mix_duration_sec = 6.0                 # Sine wave duration (seconds)
+        # mix_amplitude_rad = 1           # Sine wave amplitude (radians)
+        # mix_frequency_hz = 0.25                 # Sine wave frequency (Hz)
+        # mix_duration_sec = 4               # Sine wave duration (seconds)
         # mix_timestep_sec = 0.05                # Control loop timestep (seconds)
         # mix_angular_frequency_rad_s = 2 * np.pi * mix_frequency_hz  # Angular frequency (rad/s)
-        # mix_step_amplitude_rad = 1.0           # Step signal amplitude (radians)
+        # mix_step_amplitude_rad = 0.0           # Step signal amplitude (radians)
         # # Speed task parameters
         # speed_amplitude_rad = np.pi * 4        # Speed amplitude (radians)
         # speed_frequency_hz = 0.5               # Speed frequency (Hz)
@@ -726,21 +731,21 @@ if __name__ == "__main__":
                 motor_can_id=motor_id,              # Motor ID
             )
             logging.debug(f"Motor {motor_id} zero position set.")
-        # Change CAN ID from 1 to 101 if 101 not in the list
-        if 101 not in motor_controller.current_motor_motion_type:
-            # Change CAN ID of motor 1 to 101
-            logging.debug("Changing CAN ID of motor 1 to 101...")
+        # Change CAN ID from 1 to 102 if 102 not in the list
+        if 102 not in motor_controller.current_motor_motion_type:
+            # Change CAN ID of motor 1 to 102
+            logging.debug("Changing CAN ID of motor 1 to 102...")
             Cybergear.set_can_id(
                 motor_controller,
                 motor_can_id=1,                       # Motor Original ID
-                target_can_id=101                       # New CAN ID
+                target_can_id=102                       # New CAN ID
             )
             time.sleep(0.01)  # Allow time for the motor controller to initialize better not remove it
             Cybergear.set_zero_position(
                 motor_controller,
-                motor_can_id=101,              # Motor ID
+                motor_can_id=102,              # Motor ID
             )
-            logging.debug(f"Motor {101} zero position set.")
+            logging.debug(f"Motor {102} zero position set.")
         time.sleep(0.01)  # Allow time for the motor controller to initialize better not remove it
 
         # endregion
@@ -763,84 +768,108 @@ if __name__ == "__main__":
                 'target_angle': [], 'target_speed': [], 'time': [],
                 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
             }
+        # logging.info(f"Log buffers: {log_buffers}")
 
 
-        # Initialize log buffer for sensor data
-        log_buffers[103] = {
-            'sensor_angle': [],
-            'sensor_speed': [],
-            'sensor_time': [], # Timestamp from the sensor/controller logs
-            'task_time': []    # Timestamp from the sensor reading task's loop
-        }
-
+        # # Init
+        
 
         # Start thread for cybergear 100 Trolley motor by motion control
         if 100 in motor_controller.current_motor_motion_type:
             t1 = threading.Thread(
-                target=motor_task_for_motion_traj,
+                # target=motor_task_for_motion_traj,
+                # args=(
+                #     motor_controller,
+                #     100,                        # motor_id
+                #     csv_file,                   # direction
+                #     2,                          # motor_traj_num trolley motor
+                #     1,                          # scaling_factor
+                #     10,                         # expected_ctrl_frequency_hz
+                #     Kp_gain_100,                # Kp_gain
+                #     Kd_gain_100,                # Kd_gain
+                #     log_buffers[100]
+                # )
+                target=motor_task_for_speed_traj,
                 args=(
                     motor_controller,
-                    100,                        # motor_id
-                    csv_file,                   # direction
-                    2,                          # motor_traj_num
-                    1,                          # scaling_factor
-                    10,                         # expected_ctrl_frequency_hz
-                    Kp_gain_100,                # Kp_gain
-                    Kd_gain_100,                # Kd_gain
+                    100,
+                    csv_file,
+                    2,
+                    task_direction, # +1 for root to end, -1 for end to root
+                    10,
                     log_buffers[100]
                 )
             )
             threads.append(t1)
 
-        # Starting thread for gear 101 Rotation motor by speed control
+        # Starting thread for gear 102 Rotation motor by speed control
         if True:
-        # if 101 in motor_controller.current_motor_motion_type:
+        # if 102 in motor_controller.current_motor_motion_type:
             t2 = threading.Thread(
                 target=motor_task_for_speed_traj,
                 args=(
                     motor_controller,
-                    101,                        # motor_id
+                    102,                        # motor_id
                     csv_file,                   # direction
                     1,                          # motor_traj_num
-                    20,                        # scaling_factor
+                    task_direction,                         # +1 for cw, -1 for ccw (top view)
                     10,                         # expected_ctrl_frequency_hz
-                    log_buffers[101]
+                    log_buffers[102]
                 )
             )
             threads.append(t2)
 
-        # Start thread for cybergear 102 Lifting motor by motion control
-        if 102 in motor_controller.current_motor_motion_type:
+        # Start thread for cybergear 101 Lifting motor by motion control
+        if 101 in motor_controller.current_motor_motion_type:
             t3 = threading.Thread(
-                target=motor_task_for_motion_traj,
+                # target=motor_task_for_motion_traj,
+                # args=(
+                #     motor_controller,
+                #     101,                        # motor_id
+                #     csv_file,                   # direction
+                #     3,                          # motor_traj_num lifting motor
+                #     1,                          # scaling_factor  
+                #     10,                         # expected_ctrl_frequency_hz
+                #     Kp_gain_102,                # Kp_gain
+                #     Kd_gain_102,                # Kd_gain
+                #     log_buffers[101]
+                # )
+                # target=motor_task_for_speed,
+                # args=(
+                #     motor_controller,
+                #     101,
+                #     mix_duration_sec,
+                #     mix_amplitude_rad * GearRatio_Lifting / 100 / 1.5,
+                #     mix_timestep_sec,
+                #     log_buffers[101]
+                # )
+                target=motor_task_for_speed_traj,
                 args=(
                     motor_controller,
-                    102,                        # motor_id
-                    csv_file,                   # direction
-                    3,                          # motor_traj_num
-                    1,                          # scaling_factor  
-                    10,                         # expected_ctrl_frequency_hz
-                    Kp_gain_102,                # Kp_gain
-                    Kd_gain_102,                # Kd_gain
-                    log_buffers[102]
+                    101,
+                    csv_file,
+                    3,
+                    task_direction,  #+1 for top to bottom, -1 for bottom to top
+                    10,
+                    log_buffers[101]
                 )
             )
             threads.append(t3)
         
-        # Start thread for reading sensor data
-        # NOTE: Sometimes the threading may not work as expected
-        if 101 in motor_controller.current_motor_motion_type:
-            t4 = threading.Thread(
-                target=sensor_preading_task,
-                args=(
-                    motor_controller,
-                    101,                        # motor_id
-                    1,                         # frequency_hz
-                    csv_file,                   # csv_file_path
-                    log_buffers[103]     # log_buffer
-                )
-            )
-            threads.append(t4)
+        # # Start thread for reading sensor data
+        # # NOTE: Sometimes the threading may not work as expected
+        # if 101 in motor_controller.current_motor_motion_type:
+        #     t4 = threading.Thread(
+        #         target=sensor_preading_task,
+        #         args=(
+        #             motor_controller,
+        #             101,                        # motor_id
+        #             1,                         # frequency_hz
+        #             csv_file,                   # csv_file_path
+        #             log_buffers[103]     # log_buffer
+        #         )
+        #     )
+        #     threads.append(t4)
         
 
 
