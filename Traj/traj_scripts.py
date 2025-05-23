@@ -5,6 +5,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from mpl_toolkits.mplot3d import Axes3D
 from joint_euclidean import JointEuclidean
 from poly_nominal_traj import Trajectory
+from config_loader import get_config
 import numpy as np
 from matplotlib import pyplot as plt
 import pandas as pd # Import pandas library for handling CSV files
@@ -37,7 +38,12 @@ coeff_mats = [
 #endregion example trajectory parameters
 
 class TrajWrapper:
-    def __init__(self, scale=1.0):
+    def __init__(self, scale=None):
+        # Load scale factor from configuration if not provided
+        if scale is None:
+            config = get_config()
+            scale = config.get_trajectory_scale_factor()
+        
         self.traj = Trajectory(durations=durations, coeff_mats=coeff_mats)
         self.traj.scale_duration(scale)   # scale the duration of the trajectory
         self.space_converter = JointEuclidean()
@@ -66,9 +72,12 @@ class TrajWrapper:
 
 
 if __name__ == "__main__":
-    ## NOTE scale shall be 50. for real crane deployment NOTE ##
-    traj_wrapper = TrajWrapper(scale=40.)
-    ## NOTE scale shall be 50. for real crane deployment NOTE ##
+    # Load scale factor from configuration
+    config = get_config()
+    scale_factor = config.get_trajectory_scale_factor()
+    print(f"Using scale factor: {scale_factor} (from configuration)")
+    
+    traj_wrapper = TrajWrapper(scale=scale_factor)
 
     duration = traj_wrapper.get_total_duration()
     print("Total Duration:", duration)

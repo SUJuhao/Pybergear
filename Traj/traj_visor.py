@@ -5,6 +5,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from joint_euclidean import JointEuclidean
 from poly_nominal_traj import Trajectory
 from traj_scripts import TrajWrapper
+from config_loader import get_config
 
 from mpl_toolkits.mplot3d import Axes3D
 import numpy as np
@@ -12,7 +13,16 @@ from matplotlib import pyplot as plt
 
 
 def visualize_traj_in_euc():
-    traj_wrapper = TrajWrapper(scale=50.)
+    # Create output directory if it doesn't exist
+    output_dir = os.path.join(os.path.dirname(__file__), "Traj_vis")
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Load scale factor from configuration
+    config = get_config()
+    scale_factor = config.get_trajectory_scale_factor()
+    print(f"Using scale factor: {scale_factor} (from configuration)")
+    
+    traj_wrapper = TrajWrapper(scale=scale_factor)
     duration = traj_wrapper.get_total_duration()
     points_num = 100
 
@@ -49,7 +59,7 @@ def visualize_traj_in_euc():
     ax.set_zlabel('Z')
     ax.legend()
     plt.title('3D Trajectory')
-    plt.savefig("frame_trans/data/euc_pos_trajectory.png") # Added _uniform to the filename
+    plt.savefig(os.path.join(output_dir, "euc_pos_trajectory.png"))
     plt.show()
     # endregion create a 3D plot in euclidean space
 
@@ -70,7 +80,7 @@ def visualize_traj_in_euc():
     ax3.set_ylabel('Position (m)')  # Adjust units
     ax3.set_xlabel('Time (s)')  # Adjust units
     ax3.grid(True)
-    plt.savefig("frame_trans/data/joint_pos_vs_t_uniform.png") # Added _uniform to the filename
+    plt.savefig(os.path.join(output_dir, "joint_pos_vs_t_uniform.png"))
     plt.show() # Uncomment this line to display the plot
     # endregion create a 2D plot in joint space to show the position
 
@@ -92,11 +102,11 @@ def visualize_traj_in_euc():
     ax3.set_ylabel('Velocity (rad)')  # Adjust units
     ax3.set_xlabel('Time (s)')  # Adjust units
     ax3.grid(True)
-    plt.savefig("frame_trans/data/motor_vel_vs_t_uniform.png") # Added _uniform to the filename
+    plt.savefig(os.path.join(output_dir, "motor_vel_vs_t_uniform.png"))
     plt.show()
     # create a 2D plot in motor space to show the velocities
 
-    # region plot the motor velocities alongside time
+    # region plot the motor positions alongside time
     fig = plt.figure(figsize=(20, 16))
     # create 3 sub plots in fig
     ax1, ax2, ax3 = fig.subplots(3, 1, sharex=True)
@@ -113,7 +123,7 @@ def visualize_traj_in_euc():
     ax3.set_ylabel('Position (rad)')  # Adjust units
     ax3.set_xlabel('Time (s)')  # Adjust units
     ax3.grid(True)
-    plt.savefig("frame_trans/data/motor_pos_vs_t_uniform.png") # Added _uniform to the filename
+    plt.savefig(os.path.join(output_dir, "motor_pos_vs_t_uniform.png"))
     plt.show()
     # create a 2D plot in motor space to show the velocities
 
