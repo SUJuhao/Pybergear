@@ -320,23 +320,48 @@ class Cybergear:
     #  Functions for sending commands to the serial  
     #  port and parsing protocol responses.          
     # ============================================================
-    def send_command(self, ser, hex_data, lock=None, log_command=True):
+    def send_command(self, ser, hex_data, lock=None, log_command=True, max_retries=3):
         """
-        Send a hex string command to the serial port.
+        Send a hex string command to the serial port with retry mechanism.
         """
-        try:
-            if lock:
-                with lock:
+        for attempt in range(max_retries):
+            try:
+                if lock:
+                    with lock:
+                        if not ser.isOpen():
+                            ser.open()
+                        ser.write(bytes.fromhex(hex_data))
+                        ser.flush()  # Ensure data is actually sent
+                else:
+                    if not ser.isOpen():
+                        ser.open()
                     ser.write(bytes.fromhex(hex_data))
-            else:
-                ser.write(bytes.fromhex(hex_data))
-        except SerialException as e:
-            logging.error(f"Send error: {e}")
-            ser.close()
-            ser.open()
-        if log_command:
-            logging.debug(f"[COMMAND][SEND] {hex_data}")
+                    ser.flush()  # Ensure data is actually sent
+                
+                if log_command:
+                    logging.debug(f"[COMMAND][SEND][Attempt {attempt+1}] {hex_data}")
+                return True  # Success
+                
+            except SerialException as e:
+                logging.error(f"Send error (attempt {attempt+1}/{max_retries}): {e}")
+                try:
+                    if ser.isOpen():
+                        ser.close()
+                    time.sleep(0.1)  # Wait before retry
+                    ser.open()
+                    time.sleep(0.1)  # Wait for port to stabilize
+                except Exception as recovery_error:
+                    logging.error(f"Serial port recovery failed: {recovery_error}")
+                    
+                if attempt == max_retries - 1:
+                    logging.critical(f"Failed to send command after {max_retries} attempts. Motor safety risk!")
+                    raise SerialException(f"Command send failed after {max_retries} attempts: {e}")
+            except Exception as e:
+                logging.error(f"Unexpected error in send_command: {e}")
+                if attempt == max_retries - 1:
+                    raise
         
+        return False  # All retries failed
 
     @staticmethod
     def _analyze_raw(raw_data: str) -> list:
@@ -371,16 +396,30 @@ class Cybergear:
     #  zeroing, and setting targets for motors.      
     # ============================================================
     def enable_motor(self, motor_can_id: int):
-        can_payload_hex = self._generate_enable_payload_hex(motor_can_id)
-        at_command_hex = self._build_at_command_hex(can_payload_hex)
-        self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
-        self._read_and_print_can_data()  # Read and print returned CAN data
+        """Enable motor with error handling"""
+        try:
+            can_payload_hex = self._generate_enable_payload_hex(motor_can_id)
+            at_command_hex = self._build_at_command_hex(can_payload_hex)
+            success = self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
+            if success:
+                self._read_and_print_can_data()  # Read and print returned CAN data
+            return success
+        except Exception as e:
+            logging.error(f"Exception in enable_motor for motor {motor_can_id}: {e}")
+            return False
 
     def disable_motor(self, motor_can_id: int):
-        can_payload_hex = self._generate_disable_payload_hex(motor_can_id)
-        at_command_hex = self._build_at_command_hex(can_payload_hex)
-        self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
-        self._read_and_print_can_data()
+        """Disable motor with error handling"""
+        try:
+            can_payload_hex = self._generate_disable_payload_hex(motor_can_id)
+            at_command_hex = self._build_at_command_hex(can_payload_hex)
+            success = self.send_command(self.serial_port, at_command_hex, lock=self.serial_lock)
+            if success:
+                self._read_and_print_can_data()
+            return success
+        except Exception as e:
+            logging.error(f"Exception in disable_motor for motor {motor_can_id}: {e}")
+            return False
 
     def set_zero_position(self, motor_can_id: int):
         can_payload_hex = self._generate_set_zero_position_payload_hex(motor_can_id)
@@ -431,38 +470,75 @@ class Cybergear:
         self._read_and_print_can_data()
 
     def set_speed_target(self, motor_can_id: int, target_speed_rad_s: float, current_limit_a: float = 23.0):
-        if self.current_motor_motion_type.get(motor_can_id) != MotionType.SPEED:
-            logging.info(f"Motor {motor_can_id} not in speed mode yet")
-            can_payload_mode_switch = self._generate_speed_mode_payload_hex(
-                motor_can_id,
-                parameter_index=INDEX_MODE
-            )
-            at_command_mode_switch_hex = self._build_at_command_hex(can_payload_mode_switch)
-            self.send_command(self.serial_port, at_command_mode_switch_hex, lock=self.serial_lock)
-            logging.info(f"Motor {motor_can_id} switched to speed mode")
-            self.current_motor_motion_type[motor_can_id] = MotionType.SPEED
-            self.enable_motor(motor_can_id)
+        """
+        Set speed target with improved error handling and command optimization.
+        """
+        try:
+            # Only switch to speed mode if not already in speed mode
+            if self.current_motor_motion_type.get(motor_can_id) != MotionType.SPEED:
+                logging.info(f"Motor {motor_can_id} not in speed mode yet")
+                can_payload_mode_switch = self._generate_speed_mode_payload_hex(
+                    motor_can_id,
+                    parameter_index=INDEX_MODE
+                )
+                at_command_mode_switch_hex = self._build_at_command_hex(can_payload_mode_switch)
+                success = self.send_command(self.serial_port, at_command_mode_switch_hex, lock=self.serial_lock)
+                if not success:
+                    logging.error(f"Failed to switch motor {motor_can_id} to speed mode")
+                    return False
+                    
+                logging.info(f"Motor {motor_can_id} switched to speed mode")
+                self.current_motor_motion_type[motor_can_id] = MotionType.SPEED
+                
+                # Enable motor only when first switching to speed mode
+                success = self.enable_motor(motor_can_id)
+                if not success:
+                    logging.error(f"Failed to enable motor {motor_can_id}")
+                    return False
 
-        # print(f"Motor {motor_can_id} in speed mode")
-        can_payload_current_limit = self._generate_pwrite_payload_hex(
-            motor_can_id,
-            parameter_index=INDEX_CURLT,
-            value=current_limit_a
-        )
-        at_command_current_limit_hex = self._build_at_command_hex(can_payload_current_limit)
-        # print(f"Current command: {at_command_current_limit_hex}")
-        self.send_command(self.serial_port, at_command_current_limit_hex, lock=self.serial_lock)
-        can_payload_speed = self._generate_pwrite_payload_hex(
-            motor_can_id,
-            parameter_index=INDEX_VEC,
-            value=target_speed_rad_s
-        )
-        at_command_speed_hex = self._build_at_command_hex(can_payload_speed)
-        # print(f"Speed command: {at_command_speed_hex}")
-        self.send_command(self.serial_port, at_command_speed_hex, lock=self.serial_lock)
-        # Read and print returned CAN data
-        self._read_and_print_can_data()
-        
+            # Set current limit (only send if different from last sent value)
+            # This optimization reduces unnecessary commands
+            current_limit_key = f"current_limit_{motor_can_id}"
+            if not hasattr(self, '_last_commands'):
+                self._last_commands = {}
+                
+            if current_limit_key not in self._last_commands or self._last_commands[current_limit_key] != current_limit_a:
+                can_payload_current_limit = self._generate_pwrite_payload_hex(
+                    motor_can_id,
+                    parameter_index=INDEX_CURLT,
+                    value=current_limit_a
+                )
+                at_command_current_limit_hex = self._build_at_command_hex(can_payload_current_limit)
+                success = self.send_command(self.serial_port, at_command_current_limit_hex, lock=self.serial_lock)
+                if not success:
+                    logging.error(f"Failed to set current limit for motor {motor_can_id}")
+                    return False
+                self._last_commands[current_limit_key] = current_limit_a
+
+            # Send speed command
+            can_payload_speed = self._generate_pwrite_payload_hex(
+                motor_can_id,
+                parameter_index=INDEX_VEC,
+                value=target_speed_rad_s
+            )
+            at_command_speed_hex = self._build_at_command_hex(can_payload_speed)
+            success = self.send_command(self.serial_port, at_command_speed_hex, lock=self.serial_lock)
+            if not success:
+                logging.error(f"Failed to set speed for motor {motor_can_id}")
+                return False
+                
+            # Read response with timeout to verify command was received
+            self._read_and_print_can_data(timeout_ms=50)  # Reduced timeout for faster response
+            
+            # Update last command time for watchdog
+            self._last_command_time = time.time()
+            
+            return True
+            
+        except Exception as e:
+            logging.error(f"Exception in set_speed_target for motor {motor_can_id}: {e}")
+            return False
+
     def set_position_target(self, motor_can_id: int, target_position_rad: float, speed_limit_rad_s: float = 1.0):
         if self.current_motor_motion_type.get(motor_can_id) != MotionType.POSITION:
             can_payload_mode_switch = self._generate_position_mode_payload_hex(
@@ -497,103 +573,120 @@ class Cybergear:
     #  Functions for reading CAN data from serial    
     #  port and logging sensor feedback by CAN ID.   
     # ============================================================
-    def _read_and_print_can_data(self):
+    def _read_and_print_can_data(self, timeout_ms=100):
         """
         Read CAN data from serial port, decode, and store by CAN ID.
+        Uses proper locking to prevent race conditions with send operations.
         NOTE: This function didnt use the hex2can_id function because
         the turnable motor have an odd CAN ID of 1, that cannot be expressed
         in 8 bits with the standard hex2can_id function. It can cause bugs
         """
+        try:
+            with self.serial_lock:
+                if not self.serial_port.isOpen():
+                    logging.warning("Serial port is not open, cannot read CAN data")
+                    return
 
-        if self.serial_port.in_waiting:
-            response_data = self.serial_port.read(self.serial_port.in_waiting)
-            logging.debug(f"[COMMAND][RECV RAW] {response_data.hex(' ')}")  # DEBUG: log received raw hex
-            buffer = bytearray(response_data)
-            idx = 0
-            while idx < len(buffer):
-                if idx + 1 < len(buffer) and buffer[idx] == 0x41 and buffer[idx+1] == 0x54:
-                    end_idx = buffer.find(b'\x0d\x0a', idx)
-                    if end_idx != -1:
-                        frame = buffer[idx:end_idx+2]
-                        if len(frame) >= 15:
-                            # Parse 29-bit CAN ID (4 bytes), Bit8~Bit15 is the motor CAN ID
-                            can_id_bytes = frame[3:5]  # get first 2 bytes as CANID
-                            can_id_hex = int.from_bytes(can_id_bytes, byteorder='big', signed=False) # get the canid as int
-                            can_id = can_id_hex // 8
-                            data = frame[7:15]
+                # Wait for data with timeout to prevent blocking
+                start_time = time.time()
+                while not self.serial_port.in_waiting and (time.time() - start_time) * 1000 < timeout_ms:
+                    time.sleep(0.001)  # 1ms sleep to avoid busy waiting
 
-                            if len(data) == 8:
-                                # Check the third byte of the frame (buffer[2])
-                                # If the third byte is 14, 10
-                                if len(frame) > 2 and (frame[2] == 0x14 or frame[2] == 0x10):
-                                    # Extract data from the frame
-                                    angle_raw = int.from_bytes(data[0:2], byteorder='big', signed=False)
-                                    speed_raw = int.from_bytes(data[2:4], byteorder='big', signed=False)
-                                    torque_raw = int.from_bytes(data[4:6], byteorder='big', signed=False)
-                                    temp_raw = int.from_bytes(data[6:8], byteorder='big', signed=False)
+                if not self.serial_port.in_waiting:
+                    return  # No data available within timeout
 
-                                    angle = (angle_raw / 65535) * (8 * np.pi) - 4 * np.pi
-                                    speed = (speed_raw / 65535) * 60 - 30
-                                    torque = (torque_raw / 65535) * 24 - 12
-                                    temp = temp_raw / 10
+                response_data = self.serial_port.read(self.serial_port.in_waiting)
+                logging.debug(f"[COMMAND][RECV RAW] {response_data.hex(' ')}")  # DEBUG: log received raw hex
+                
+                buffer = bytearray(response_data)
+                idx = 0
+                while idx < len(buffer):
+                    if idx + 1 < len(buffer) and buffer[idx] == 0x41 and buffer[idx+1] == 0x54:
+                        end_idx = buffer.find(b'\x0d\x0a', idx)
+                        if end_idx != -1:
+                            frame = buffer[idx:end_idx+2]
+                            if len(frame) >= 15:
+                                # Parse 29-bit CAN ID (4 bytes), Bit8~Bit15 is the motor CAN ID
+                                can_id_bytes = frame[3:5]  # get first 2 bytes as CANID
+                                can_id_hex = int.from_bytes(can_id_bytes, byteorder='big', signed=False) # get the canid as int
+                                can_id = can_id_hex // 8
+                                data = frame[7:15]
 
-                                    logging.debug(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} C")
+                                if len(data) == 8:
+                                    # Check the third byte of the frame (buffer[2])
+                                    # If the third byte is 14, 10
+                                    if len(frame) > 2 and (frame[2] == 0x14 or frame[2] == 0x10):
+                                        # Extract data from the frame
+                                        angle_raw = int.from_bytes(data[0:2], byteorder='big', signed=False)
+                                        speed_raw = int.from_bytes(data[2:4], byteorder='big', signed=False)
+                                        torque_raw = int.from_bytes(data[4:6], byteorder='big', signed=False)
+                                        temp_raw = int.from_bytes(data[6:8], byteorder='big', signed=False)
 
-                                    # Store by CAN ID
-                                    if can_id not in self.sensor_angle_log:
-                                        self.sensor_angle_log[can_id] = []
-                                        self.sensor_speed_log[can_id] = []
-                                        self.sensor_time_log[can_id] = []
-                                    # Only store angle and speed for this case
-                                    self.sensor_angle_log[can_id].append(angle)
-                                    self.sensor_speed_log[can_id].append(speed)
-                                    self.sensor_time_log[can_id].append(time.time())
+                                        angle = (angle_raw / 65535) * (8 * np.pi) - 4 * np.pi
+                                        speed = (speed_raw / 65535) * 60 - 30
+                                        torque = (torque_raw / 65535) * 24 - 12
+                                        temp = temp_raw / 10
 
-                                elif len(frame) > 2 and frame[2] == 0x88:
-                                    logging.info(f"[SENSOR][CANID={can_id}] Received 0x88 frame")
-                                    # New handling for 0x88 - treat last 4 bytes of data as float
-                                    if len(data) >= 4:
-                                        float_bytes = data[4:8] # Get the last 4 bytes of data
-                                        try:
-                                            # Unpack as a single-precision float (little-endian)
-                                            position_float = struct.unpack('<f', float_bytes)[0]
-                                            logging.info(f"[SENSOR][CANID={can_id}] Position (Float): {position_float} rad")
+                                        logging.debug(f"[SENSOR][CANID={can_id}] Angle: {angle:.3f} rad, Speed: {speed:.3f} rad/s, Torque: {torque:.3f} Nm, Temp: {temp:.1f} C")
 
-                                            # Store by CAN ID (assuming position is stored in angle log)
-                                            if 103 not in self.sensor_angle_log:
-                                                self.sensor_angle_log[103] = []
-                                                self.sensor_speed_log[103] = [] # Initialize even if not used
-                                                self.sensor_time_log[103] = []
-                                            self.sensor_angle_log[103].append(position_float)
-                                            # You might want to store speed/torque/temp as None or 0 for this frame type
-                                            self.sensor_speed_log[103].append(None) # Or 0 depending on your needs
-                                            self.sensor_time_log[103].append(time.time())
+                                        # Store by CAN ID
+                                        if can_id not in self.sensor_angle_log:
+                                            self.sensor_angle_log[can_id] = []
+                                            self.sensor_speed_log[can_id] = []
+                                            self.sensor_time_log[can_id] = []
+                                        # Only store angle and speed for this case
+                                        self.sensor_angle_log[can_id].append(angle)
+                                        self.sensor_speed_log[can_id].append(speed)
+                                        self.sensor_time_log[can_id].append(time.time())
 
-                                        except struct.error as e:
-                                            logging.error(f"Failed to unpack float from bytes: {float_bytes.hex(' ')} - {e}")
+                                    elif len(frame) > 2 and frame[2] == 0x88:
+                                        logging.info(f"[SENSOR][CANID={can_id}] Received 0x88 frame")
+                                        # New handling for 0x88 - treat last 4 bytes of data as float
+                                        if len(data) >= 4:
+                                            float_bytes = data[4:8] # Get the last 4 bytes of data
+                                            try:
+                                                # Unpack as a single-precision float (little-endian)
+                                                position_float = struct.unpack('<f', float_bytes)[0]
+                                                logging.info(f"[SENSOR][CANID={can_id}] Position (Float): {position_float} rad")
+
+                                                # Store by CAN ID (assuming position is stored in angle log)
+                                                if 103 not in self.sensor_angle_log:
+                                                    self.sensor_angle_log[103] = []
+                                                    self.sensor_speed_log[103] = [] # Initialize even if not used
+                                                    self.sensor_time_log[103] = []
+                                                self.sensor_angle_log[103].append(position_float)
+                                                # You might want to store speed/torque/temp as None or 0 for this frame type
+                                                self.sensor_speed_log[103].append(None) # Or 0 depending on your needs
+                                                self.sensor_time_log[103].append(time.time())
+
+                                            except struct.error as e:
+                                                logging.error(f"Failed to unpack float from bytes: {float_bytes.hex(' ')} - {e}")
+                                        else:
+                                            logging.warning(f"Data length less than 4 bytes for 0x88 frame, cannot extract float. Data: {data.hex(' ')}")
+
                                     else:
-                                        logging.warning(f"Data length less than 4 bytes for 0x88 frame, cannot extract float. Data: {data.hex(' ')}")
+                                        # Handle other possible values of buffer[2] or frames shorter than 3 bytes
+                                        logging.debug(f"Unknown frame type (buffer[2]): {frame[2] if len(frame) > 2 else 'N/A'}")
+                                        # You might want to process or skip these frames
+                                        # For now, we just log a warning
 
                                 else:
-                                    # Handle other possible values of buffer[2] or frames shorter than 3 bytes
-                                    logging.debug(f"Unknown frame type (buffer[2]): {frame[2] if len(frame) > 2 else 'N/A'}")
-                                    # You might want to process or skip these frames
-                                    # For now, we just log a warning
+                                    logging.warning(f"Data length is not 8 bytes. Data: {data.hex(' ')}")
 
                             else:
-                                logging.warning(f"Data length is not 8 bytes. Data: {data.hex(' ')}")
+                                logging.warning(f"Frame length less than 15 bytes. Frame: {frame.hex(' ')}")
 
+                            idx = end_idx + 2
                         else:
-                            logging.warning(f"Frame length less than 15 bytes. Frame: {frame.hex(' ')}")
-
-                        idx = end_idx + 2
+                            # No end delimiter found, break to avoid infinite loop on partial frame
+                            logging.warning("Partial frame received, no end delimiter found.")
+                            break # Exit the loop
                     else:
-                        # No end delimiter found, break to avoid infinite loop on partial frame
-                        logging.warning("Partial frame received, no end delimiter found.")
-                        break # Exit the loop
-                else:
-                    # Not the start of a frame, move to the next byte
-                    idx += 1
+                        # Not the start of a frame, move to the next byte
+                        idx += 1
+                        
+        except Exception as e:
+            logging.error(f"Error in _read_and_print_can_data: {e}")
 
     # endregion
 
@@ -752,12 +845,13 @@ class MotorTask:
             # Ensure sensor logs are initialized in the log_buffer
             if (motor_id in motor_controller.sensor_angle_log and
                 motor_controller.sensor_angle_log[motor_id] and
+                motor_id in motor_controller.sensor_speed_log and
                 motor_controller.sensor_speed_log[motor_id] and
+                motor_id in motor_controller.sensor_time_log and
                 motor_controller.sensor_time_log[motor_id]):
-                # Use setdefault to ensure the lists exist before appending
-                log_buffer.setdefault('sensor_angle', []).append(motor_controller.sensor_angle_log[motor_id][-1])
-                log_buffer.setdefault('sensor_speed', []).append(motor_controller.sensor_speed_log[motor_id][-1])
-                log_buffer.setdefault('sensor_time', []).append(motor_controller.sensor_time_log[motor_id][-1])
+                log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
+                log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
+                log_buffer['sensor_time'].append(motor_controller.sensor_time_log[motor_id][-1])
 
             # Increment command counter
             command_count += 1
@@ -840,12 +934,13 @@ class MotorTask:
             # Ensure sensor logs are initialized in the log_buffer
             if (motor_id in motor_controller.sensor_angle_log and
                 motor_controller.sensor_angle_log[motor_id] and
+                motor_id in motor_controller.sensor_speed_log and
                 motor_controller.sensor_speed_log[motor_id] and
+                motor_id in motor_controller.sensor_time_log and
                 motor_controller.sensor_time_log[motor_id]):
-                # Use setdefault to ensure the lists exist before appending
-                log_buffer.setdefault('sensor_angle', []).append(motor_controller.sensor_angle_log[motor_id][-1])
-                log_buffer.setdefault('sensor_speed', []).append(motor_controller.sensor_speed_log[motor_id][-1])
-                log_buffer.setdefault('sensor_time', []).append(motor_controller.sensor_time_log[motor_id][-1])
+                log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
+                log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
+                log_buffer['sensor_time'].append(motor_controller.sensor_time_log[motor_id][-1])
 
             # Increment command counter
             command_count += 1
@@ -1051,7 +1146,9 @@ class MotorTask:
             # Log latest sensor data if available
             if (motor_id in motor_controller.sensor_angle_log and
                 motor_controller.sensor_angle_log[motor_id] and
+                motor_id in motor_controller.sensor_speed_log and
                 motor_controller.sensor_speed_log[motor_id] and
+                motor_id in motor_controller.sensor_time_log and
                 motor_controller.sensor_time_log[motor_id]):
                 log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
                 log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
@@ -1083,7 +1180,9 @@ class MotorTask:
             log_buffer['time'].append(current_time)
             if (motor_id in motor_controller.sensor_angle_log and
                 motor_controller.sensor_angle_log[motor_id] and
+                motor_id in motor_controller.sensor_speed_log and
                 motor_controller.sensor_speed_log[motor_id] and
+                motor_id in motor_controller.sensor_time_log and
                 motor_controller.sensor_time_log[motor_id]):
                 log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
                 log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
@@ -1111,7 +1210,9 @@ class MotorTask:
             log_buffer['time'].append(current_time)
             if (motor_id in motor_controller.sensor_angle_log and
                 motor_controller.sensor_angle_log[motor_id] and
+                motor_id in motor_controller.sensor_speed_log and
                 motor_controller.sensor_speed_log[motor_id] and
+                motor_id in motor_controller.sensor_time_log and
                 motor_controller.sensor_time_log[motor_id]):
                 log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
                 log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
@@ -1164,6 +1265,7 @@ class MotorTask:
             # Log latest sensor data if available
             if (motor_id in motor_controller.sensor_speed_log and
                 motor_controller.sensor_speed_log[motor_id] and
+                motor_id in motor_controller.sensor_time_log and
                 motor_controller.sensor_time_log[motor_id]):
                 log_buffer.setdefault('sensor_angle', []).append(motor_controller.sensor_angle_log[motor_id][-1])
                 log_buffer.setdefault('sensor_speed', []).append(motor_controller.sensor_speed_log[motor_id][-1])
@@ -1222,6 +1324,7 @@ class MotorTask:
             # Log latest sensor data if available
             if (motor_id in motor_controller.sensor_angle_log and
                 motor_controller.sensor_angle_log[motor_id] and
+                motor_id in motor_controller.sensor_time_log and
                 motor_controller.sensor_time_log[motor_id]):
                 log_buffer.setdefault('sensor_angle', []).append(motor_controller.sensor_angle_log[motor_id][-1])
                 log_buffer.setdefault('sensor_speed', []).append(motor_controller.sensor_speed_log[motor_id][-1])

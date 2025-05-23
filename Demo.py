@@ -26,7 +26,7 @@ if __name__ == "__main__":
 
     # Serial port name, change to your actual port
     # NOTE: Use different USB port on PC will require different serial port name
-    serial_port_name = "COM6"  
+    serial_port_name = "/dev/tty.usbserial-2120"  
     # data_event = threading.Event()
     # Logger parameters
     threads = []                       # List to store thread objects
@@ -109,6 +109,10 @@ if __name__ == "__main__":
 
         # region Start multithreading tasks for motors
 
+        # Initialize safety watchdog
+        safety_watchdog = MotorSafetyWatchdog(motor_controller, check_interval=0.5, max_silence_time=2.0)
+        safety_watchdog.start()
+
         # TODO: Make loop for MechPos access
         # Cybergear.read_mechPos(
         #     motor_controller,
@@ -126,107 +130,109 @@ if __name__ == "__main__":
                 'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
             }
 
-        # Start thread for cybergear 100 Trolley motor by motion control
-        if 100 in motor_controller.current_motor_motion_type:
-            t1 = threading.Thread(
-                # ============================================================
-                # Uncomment the following lines to use motion control 
-                # for the trolley motor
-                # ============================================================
-                
-                # target=motor_task_for_motion_traj,
-                # args=(
-                #     motor_controller,
-                #     100,                        # motor_id
-                #     csv_file,                   # direction
-                #     2,                          # motor_traj_num trolley motor
-                #     task_direction,             # +1 for root to end, -1 for end to root
-                #     10,                         # expected_ctrl_frequency_hz
-                #     Kp_gain_100,                # Kp_gain
-                #     Kd_gain_100,                # Kd_gain
-                #     log_buffers[100]
-                # )
-                
-                # ============================================================
-                # Uncomment the following lines to use speed control 
-                # for the trolley motor
-                # ============================================================
-                target=MotorTask.motor_task_for_speed_traj,
-                args=(
-                    motor_controller,
-                    100,
-                    csv_file,
-                    2,
-                    task_direction, # +1 for root to end, -1 for end to root
-                    10,
-                    log_buffers[100]
+        flag_run = False
+        if flag_run:
+            # Start thread for cybergear 100 Trolley motor by motion control
+            if 100 in motor_controller.current_motor_motion_type:
+                t1 = threading.Thread(
+                    # ============================================================
+                    # Uncomment the following lines to use motion control 
+                    # for the trolley motor
+                    # ============================================================
+                    
+                    # target=motor_task_for_motion_traj,
+                    # args=(
+                    #     motor_controller,
+                    #     100,                        # motor_id
+                    #     csv_file,                   # direction
+                    #     2,                          # motor_traj_num trolley motor
+                    #     task_direction,             # +1 for root to end, -1 for end to root
+                    #     10,                         # expected_ctrl_frequency_hz
+                    #     Kp_gain_100,                # Kp_gain
+                    #     Kd_gain_100,                # Kd_gain
+                    #     log_buffers[100]
+                    # )
+                    
+                    # ============================================================
+                    # Uncomment the following lines to use speed control 
+                    # for the trolley motor
+                    # ============================================================
+                    target=MotorTask.motor_task_for_speed_traj,
+                    args=(
+                        motor_controller,
+                        100,
+                        csv_file,
+                        2,
+                        task_direction, # +1 for root to end, -1 for end to root
+                        10,
+                        log_buffers[100]
+                    )
                 )
-            )
-            threads.append(t1)
+                threads.append(t1)
 
-        # Starting thread for gear 102 Rotation motor by speed control
-        if True:
-        # if 102 in motor_controller.current_motor_motion_type:
-            t2 = threading.Thread(
-                # ============================================================
-                # Uncomment the following lines to use speed control 
-                # for the rotation motor
-                # ============================================================
-                target=MotorTask.motor_task_for_speed_traj,
-                args=(
-                    motor_controller,
-                    102,                        # motor_id
-                    csv_file,                   # direction
-                    1,                          # motor_traj_num
-                    task_direction,                         # +1 for cw, -1 for ccw (top view)
-                    10,                         # expected_ctrl_frequency_hz
-                    log_buffers[102]
+            # Starting thread for gear 102 Rotation motor by speed control
+            if True:
+            # if 102 in motor_controller.current_motor_motion_type:
+                t2 = threading.Thread(
+                    # ============================================================
+                    # Uncomment the following lines to use speed control 
+                    # for the rotation motor
+                    # ============================================================
+                    target=MotorTask.motor_task_for_speed_traj,
+                    args=(
+                        motor_controller,
+                        102,                        # motor_id
+                        csv_file,                   # direction
+                        1,                          # motor_traj_num
+                        task_direction,                         # +1 for cw, -1 for ccw (top view)
+                        10,                         # expected_ctrl_frequency_hz
+                        log_buffers[102]
+                    )
                 )
-            )
-            threads.append(t2)
+                threads.append(t2)
 
-        # Start thread for cybergear 101 Lifting motor by motion control
-        if 101 in motor_controller.current_motor_motion_type:
-            t3 = threading.Thread(
-                # ============================================================
-                # Uncomment the following lines to use motion control 
-                # for the lifting motor
-                # ============================================================
-                # target=motor_task_for_motion_traj,
-                # args=(
-                #     motor_controller,
-                #     101,                        # motor_id
-                #     csv_file,                   # direction
-                #     3,                          # motor_traj_num lifting motor
-                #     task_direction,             # +1 for top to bottom, -1 for bottom to top
-                #     10,                         # expected_ctrl_frequency_hz
-                #     Kp_gain_102,                # Kp_gain
-                #     Kd_gain_102,                # Kd_gain
-                #     log_buffers[101]
-                # )
-                
-                # ============================================================
-                # Uncomment the following lines to use speed control 
-                # for the lifting motor
-                # ============================================================
-                target=MotorTask.motor_task_for_speed_traj,
-                args=(
-                    motor_controller,
-                    101,
-                    csv_file,
-                    3,
-                    task_direction,  #+1 for top to bottom, -1 for bottom to top
-                    10,
-                    log_buffers[101]
+            # Start thread for cybergear 101 Lifting motor by motion control
+            if 101 in motor_controller.current_motor_motion_type:
+                t3 = threading.Thread(
+                    # ============================================================
+                    # Uncomment the following lines to use motion control 
+                    # for the lifting motor
+                    # ============================================================
+                    # target=motor_task_for_motion_traj,
+                    # args=(
+                    #     motor_controller,
+                    #     101,                        # motor_id
+                    #     csv_file,                   # direction
+                    #     3,                          # motor_traj_num lifting motor
+                    #     task_direction,             # +1 for top to bottom, -1 for bottom to top
+                    #     10,                         # expected_ctrl_frequency_hz
+                    #     Kp_gain_102,                # Kp_gain
+                    #     Kd_gain_102,                # Kd_gain
+                    #     log_buffers[101]
+                    # )
+                    
+                    # ============================================================
+                    # Uncomment the following lines to use speed control 
+                    # for the lifting motor
+                    # ============================================================
+                    target=MotorTask.motor_task_for_speed_traj,
+                    args=(
+                        motor_controller,
+                        101,
+                        csv_file,
+                        3,
+                        task_direction,  #+1 for top to bottom, -1 for bottom to top
+                        10,
+                        log_buffers[101]
+                    )
                 )
-            )
-            threads.append(t3)
+                threads.append(t3)
 
-        # Start and join all threads
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+            # Start and join all threads
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
 
     except Exception as e:
         # Handle exceptions and log errors
@@ -235,6 +241,10 @@ if __name__ == "__main__":
 
     #region Cleanup and save plots
     finally:
+        # Stop safety watchdog first
+        if 'safety_watchdog' in locals():
+            safety_watchdog.stop()
+            
         # Always close serial port and save plots
         # Add a check to ensure motor_controller exists and is not None
         if 'motor_controller' in locals() and motor_controller is not None and \
@@ -343,3 +353,53 @@ if __name__ == "__main__":
                     logging.warning(f"Skipping plot for motor {motor_id}: Log buffer structure is not recognized.")
                     # Optionally inspect the keys: logging.info(f"Buffer keys for {motor_id}: {buf.keys()}")
 # endregion
+
+# Safety watchdog class to monitor motor communication
+class MotorSafetyWatchdog:
+    def __init__(self, motor_controller, check_interval=1.0, max_silence_time=3.0):
+        self.motor_controller = motor_controller
+        self.check_interval = check_interval
+        self.max_silence_time = max_silence_time
+        self.last_command_times = {}
+        self.running = False
+        self.thread = None
+        
+    def start(self):
+        """Start the watchdog monitoring"""
+        self.running = True
+        self.thread = threading.Thread(target=self._monitor_loop, daemon=True)
+        self.thread.start()
+        logging.info("Motor safety watchdog started")
+        
+    def stop(self):
+        """Stop the watchdog monitoring"""
+        self.running = False
+        if self.thread:
+            self.thread.join(timeout=1.0)
+        logging.info("Motor safety watchdog stopped")
+        
+    def update_command_time(self, motor_id):
+        """Update the last command time for a motor"""
+        self.last_command_times[motor_id] = time.time()
+        
+    def _monitor_loop(self):
+        """Main monitoring loop"""
+        while self.running:
+            try:
+                current_time = time.time()
+                for motor_id in self.motor_controller.current_motor_motion_type.keys():
+                    if motor_id in self.last_command_times:
+                        silence_time = current_time - self.last_command_times[motor_id]
+                        if silence_time > self.max_silence_time:
+                            logging.critical(f"SAFETY ALERT: Motor {motor_id} has not received commands for {silence_time:.1f}s! Attempting emergency stop.")
+                            try:
+                                # Emergency stop the motor
+                                self.motor_controller.disable_motor(motor_can_id=motor_id)
+                                logging.info(f"Emergency stop sent to motor {motor_id}")
+                            except Exception as e:
+                                logging.error(f"Failed to emergency stop motor {motor_id}: {e}")
+                                
+            except Exception as e:
+                logging.error(f"Error in safety watchdog: {e}")
+                
+            time.sleep(self.check_interval)
