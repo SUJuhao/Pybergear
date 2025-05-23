@@ -875,85 +875,111 @@ class MotorTask:
         log_buffer             # dict, buffer for logging target and sensor data for this thread
     ):
         
-        load_result = load_and_validate_trajectory(csv_file_path, motor_traj_num, expected_ctrl_frequency_hz)
-        if load_result is None:
-            return
+        try:
+            load_result = load_and_validate_trajectory(csv_file_path, motor_traj_num, expected_ctrl_frequency_hz)
+            if load_result is None:
+                logging.error(f"Motor {motor_id}: Failed to load trajectory, exiting task")
+                return
+                
+            df_motor_state, traj_duration, actual_timestep_sec = load_result
+            pos_col = f'motor_pos_{motor_traj_num}'
+            vel_col = f'motor_vel_{motor_traj_num}'
             
-        df_motor_state, traj_duration, actual_timestep_sec = load_result
-        pos_col = f'motor_pos_{motor_traj_num}'
-        vel_col = f'motor_vel_{motor_traj_num}'
-        # Enable the motor before starting the task
-        logging.debug(f"Enabling motor {motor_id}...")
-        motor_controller.enable_motor(motor_can_id=motor_id)
+            # Enable the motor before starting the task
+            logging.debug(f"Enabling motor {motor_id}...")
+            success = motor_controller.enable_motor(motor_can_id=motor_id)
+            if not success:
+                logging.error(f"Motor {motor_id}: Failed to enable, exiting task")
+                return
 
-        logging.debug(f"Motor {motor_id}: Following trajectory {motor_traj_num} from {csv_file_path} with scaling {scaling_factor} and actual frequency {expected_ctrl_frequency_hz:.2f} Hz.")
+            logging.debug(f"Motor {motor_id}: Following trajectory {motor_traj_num} from {csv_file_path} with scaling {scaling_factor} and actual frequency {expected_ctrl_frequency_hz:.2f} Hz.")
 
-        start_time = time.time()
-        command_count = 0 # Counter for sent commands
-        # The loop controls the timing based on the desired actual frequency
-        while command_count * actual_timestep_sec <= traj_duration + 1e-9: # Add epsilon for floating point comparison at the end
-            # Calculate the target time offset for the current command based on desired frequency
-            target_command_time_offset = command_count * actual_timestep_sec
-            # Calculate the real wall-clock time when this command should ideally be sent
-            target_command_real_time = start_time + target_command_time_offset
+            start_time = time.time()
+            command_count = 0 # Counter for sent commands
+            
+            # The loop controls the timing based on the desired actual frequency
+            while command_count * actual_timestep_sec <= traj_duration + 1e-9: # Add epsilon for floating point comparison at the end
+                try:
+                    # Calculate the target time offset for the current command based on desired frequency
+                    target_command_time_offset = command_count * actual_timestep_sec
+                    # Calculate the real wall-clock time when this command should ideally be sent
+                    target_command_real_time = start_time + target_command_time_offset
 
-            # Calculate how long to wait to meet the desired frequency
-            time_to_wait = target_command_real_time - time.time()
+                    # Calculate how long to wait to meet the desired frequency
+                    time_to_wait = target_command_real_time - time.time()
 
-            if time_to_wait > 0:
-                time.sleep(time_to_wait)
+                    if time_to_wait > 0:
+                        time.sleep(time_to_wait)
 
-            # Get the actual elapsed time since the start (after waiting)
-            current_elapsed_time = time.time() - start_time
+                    # Get the actual elapsed time since the start (after waiting)
+                    current_elapsed_time = time.time() - start_time
 
-            # Find the data point in the CSV closest to the current actual elapsed time
-            # Use np.searchsorted for efficient lookup assuming time is sorted in CSV
-            # side='left' finds the index of the first value >= current_elapsed_time
-            closest_index = np.searchsorted(df_motor_state['time'], current_elapsed_time, side='left')
-            # Ensure index is within bounds, especially at the very end of the trajectory
-            closest_index = min(closest_index, len(df_motor_state) - 1)
+                    # Find the data point in the CSV closest to the current actual elapsed time
+                    # Use np.searchsorted for efficient lookup assuming time is sorted in CSV
+                    # side='left' finds the index of the first value >= current_elapsed_time
+                    closest_index = np.searchsorted(df_motor_state['time'], current_elapsed_time, side='left')
+                    # Ensure index is within bounds, especially at the very end of the trajectory
+                    closest_index = min(closest_index, len(df_motor_state) - 1)
 
-            # Get target position and velocity from the closest data point
-            # Apply the scaling factor
-            target_angle_rad = df_motor_state[pos_col].iloc[closest_index] * scaling_factor
-            target_velocity_rad_s = df_motor_state[vel_col].iloc[closest_index] * scaling_factor
+                    # Get target position and velocity from the closest data point
+                    # Apply the scaling factor
+                    target_angle_rad = df_motor_state[pos_col].iloc[closest_index] * scaling_factor
+                    target_velocity_rad_s = df_motor_state[vel_col].iloc[closest_index] * scaling_factor
 
-            # Send motion command to motor (using position and velocity reference with gains)
-            # Assuming set_motion_target takes pos, vel, Kp, Kd
-            motor_controller.set_speed_target(
-                motor_can_id=motor_id,
-                target_speed_rad_s=target_velocity_rad_s,
-            )
+                    # Send motion command to motor (using position and velocity reference with gains)
+                    # Assuming set_motion_target takes pos, vel, Kp, Kd
+                    success = motor_controller.set_speed_target(
+                        motor_can_id=motor_id,
+                        target_speed_rad_s=target_velocity_rad_s,
+                    )
+                    
+                    if not success:
+                        logging.warning(f"Motor {motor_id}: Failed to send speed command at step {command_count}")
+                        # Continue trying instead of breaking to avoid incomplete trajectories
 
-            # Log target values (the scaled references being sent)
-            log_buffer['target_angle'].append(target_angle_rad)
-            log_buffer['target_speed'].append(target_velocity_rad_s)
-            log_buffer['time'].append(time.time()) # Log the actual time the command was sent
+                    # Log target values (the scaled references being sent)
+                    log_buffer['target_angle'].append(target_angle_rad)
+                    log_buffer['target_speed'].append(target_velocity_rad_s)
+                    log_buffer['time'].append(time.time()) # Log the actual time the command was sent
 
-            # Log latest sensor data if available
-            # Ensure sensor logs are initialized in the log_buffer
-            if (motor_id in motor_controller.sensor_angle_log and
-                motor_controller.sensor_angle_log[motor_id] and
-                motor_id in motor_controller.sensor_speed_log and
-                motor_controller.sensor_speed_log[motor_id] and
-                motor_id in motor_controller.sensor_time_log and
-                motor_controller.sensor_time_log[motor_id]):
-                log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
-                log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
-                log_buffer['sensor_time'].append(motor_controller.sensor_time_log[motor_id][-1])
+                    # Log latest sensor data if available
+                    # Ensure sensor logs are initialized in the log_buffer
+                    if (motor_id in motor_controller.sensor_angle_log and
+                        motor_controller.sensor_angle_log[motor_id] and
+                        motor_id in motor_controller.sensor_speed_log and
+                        motor_controller.sensor_speed_log[motor_id] and
+                        motor_id in motor_controller.sensor_time_log and
+                        motor_controller.sensor_time_log[motor_id]):
+                        log_buffer['sensor_angle'].append(motor_controller.sensor_angle_log[motor_id][-1])
+                        log_buffer['sensor_speed'].append(motor_controller.sensor_speed_log[motor_id][-1])
+                        log_buffer['sensor_time'].append(motor_controller.sensor_time_log[motor_id][-1])
 
-            # Increment command counter
-            command_count += 1
-        # Log the completion of the trajectory
-        logging.info(f"Motor {motor_id}: Trajectory {motor_traj_num} from {csv_file_path} completed.")
-        
-        # Stop the motor after test
-        logging.debug(f"Stopping motor {motor_id}...")
-        motor_controller.disable_motor(motor_can_id=motor_id)
-        time.sleep(1.0)  # Allow time for the motor to stop
-        logging.debug(f"Motor {motor_id} stopped")
-        time.sleep(1.0)
-        logging.debug(f"Motor {motor_id} thread finished.")
+                    # Increment command counter
+                    command_count += 1
+                    
+                except Exception as e:
+                    logging.error(f"Motor {motor_id}: Error in control loop at step {command_count}: {e}")
+                    # Continue with next iteration instead of breaking
+                    command_count += 1
+                    
+        except Exception as e:
+            logging.error(f"Motor {motor_id}: Critical error in speed trajectory task: {e}")
+            
+        finally:
+            # Always try to stop the motor, even if there were errors
+            try:
+                # Log the completion of the trajectory
+                logging.info(f"Motor {motor_id}: Trajectory {motor_traj_num} from {csv_file_path} completed.")
+                
+                # Stop the motor after test
+                logging.debug(f"Stopping motor {motor_id}...")
+                motor_controller.disable_motor(motor_can_id=motor_id)
+                time.sleep(1.0)  # Allow time for the motor to stop
+                logging.debug(f"Motor {motor_id} stopped")
+                time.sleep(1.0)
+                logging.debug(f"Motor {motor_id} thread finished.")
+            except Exception as e:
+                logging.error(f"Motor {motor_id}: Error during cleanup: {e}")
 
     def sensor_preading_task(
         motor_controller,      # Cybergear instance, handles all CAN/serial communication

@@ -13,6 +13,76 @@ import os
 import sys
 
 
+# Safety watchdog class to monitor motor communication
+class MotorSafetyWatchdog:
+    def __init__(self, motor_controller, check_interval=1.0, max_silence_time=3.0):
+        self.motor_controller = motor_controller
+        self.check_interval = check_interval
+        self.max_silence_time = max_silence_time
+        self.last_command_times = {}
+        self.running = False
+        self.thread = None
+        
+    def start(self):
+        """Start the watchdog monitoring"""
+        self.running = True
+        self.thread = threading.Thread(target=self._monitor_loop, daemon=True)
+        self.thread.start()
+        logging.info("Motor safety watchdog started")
+        
+    def stop(self):
+        """Stop the watchdog monitoring"""
+        self.running = False
+        if self.thread:
+            self.thread.join(timeout=1.0)
+        logging.info("Motor safety watchdog stopped")
+        
+    def update_command_time(self, motor_id):
+        """Update the last command time for a motor"""
+        self.last_command_times[motor_id] = time.time()
+        
+    def _monitor_loop(self):
+        """Main monitoring loop"""
+        while self.running:
+            try:
+                current_time = time.time()
+                for motor_id in self.motor_controller.current_motor_motion_type.keys():
+                    if motor_id in self.last_command_times:
+                        silence_time = current_time - self.last_command_times[motor_id]
+                        if silence_time > self.max_silence_time:
+                            logging.critical(f"SAFETY ALERT: Motor {motor_id} has not received commands for {silence_time:.1f}s! Attempting emergency stop.")
+                            try:
+                                # Use non-blocking emergency stop to prevent deadlock
+                                emergency_thread = threading.Thread(
+                                    target=self._emergency_stop_motor, 
+                                    args=(motor_id,), 
+                                    daemon=True
+                                )
+                                emergency_thread.start()
+                            except Exception as e:
+                                logging.error(f"Failed to start emergency stop thread for motor {motor_id}: {e}")
+                                
+            except Exception as e:
+                logging.error(f"Error in safety watchdog: {e}")
+                
+            time.sleep(self.check_interval)
+    
+    def _emergency_stop_motor(self, motor_id):
+        """Emergency stop a motor in a separate thread to prevent deadlocks"""
+        try:
+            # Try to acquire lock with timeout
+            if self.motor_controller.serial_lock.acquire(timeout=1.0):
+                try:
+                    self.motor_controller.disable_motor(motor_can_id=motor_id)
+                    logging.info(f"Emergency stop sent to motor {motor_id}")
+                finally:
+                    self.motor_controller.serial_lock.release()
+            else:
+                logging.error(f"Could not acquire lock for emergency stop of motor {motor_id}")
+        except Exception as e:
+            logging.error(f"Failed to emergency stop motor {motor_id}: {e}")
+
+
 # region Main function
 if __name__ == "__main__":
     # Set up logging
@@ -166,7 +236,8 @@ if __name__ == "__main__":
                         task_direction, # +1 for root to end, -1 for end to root
                         10,
                         log_buffers[100]
-                    )
+                    ),
+                    name=f"Motor_100_Thread"
                 )
                 threads.append(t1)
 
@@ -187,7 +258,8 @@ if __name__ == "__main__":
                         task_direction,                         # +1 for cw, -1 for ccw (top view)
                         10,                         # expected_ctrl_frequency_hz
                         log_buffers[102]
-                    )
+                    ),
+                    name=f"Motor_102_Thread"
                 )
                 threads.append(t2)
 
@@ -224,15 +296,23 @@ if __name__ == "__main__":
                         task_direction,  #+1 for top to bottom, -1 for bottom to top
                         10,
                         log_buffers[101]
-                    )
+                    ),
+                    name=f"Motor_101_Thread"
                 )
                 threads.append(t3)
 
             # Start and join all threads
             for t in threads:
                 t.start()
+            
+            # Join threads with timeout to prevent infinite waiting
             for t in threads:
-                t.join()
+                try:
+                    t.join(timeout=30.0)  # 30 second timeout per thread
+                    if t.is_alive():
+                        logging.warning(f"Thread {t.name} did not finish within timeout")
+                except Exception as e:
+                    logging.error(f"Error joining thread {t.name}: {e}")
 
     except Exception as e:
         # Handle exceptions and log errors
@@ -353,53 +433,3 @@ if __name__ == "__main__":
                     logging.warning(f"Skipping plot for motor {motor_id}: Log buffer structure is not recognized.")
                     # Optionally inspect the keys: logging.info(f"Buffer keys for {motor_id}: {buf.keys()}")
 # endregion
-
-# Safety watchdog class to monitor motor communication
-class MotorSafetyWatchdog:
-    def __init__(self, motor_controller, check_interval=1.0, max_silence_time=3.0):
-        self.motor_controller = motor_controller
-        self.check_interval = check_interval
-        self.max_silence_time = max_silence_time
-        self.last_command_times = {}
-        self.running = False
-        self.thread = None
-        
-    def start(self):
-        """Start the watchdog monitoring"""
-        self.running = True
-        self.thread = threading.Thread(target=self._monitor_loop, daemon=True)
-        self.thread.start()
-        logging.info("Motor safety watchdog started")
-        
-    def stop(self):
-        """Stop the watchdog monitoring"""
-        self.running = False
-        if self.thread:
-            self.thread.join(timeout=1.0)
-        logging.info("Motor safety watchdog stopped")
-        
-    def update_command_time(self, motor_id):
-        """Update the last command time for a motor"""
-        self.last_command_times[motor_id] = time.time()
-        
-    def _monitor_loop(self):
-        """Main monitoring loop"""
-        while self.running:
-            try:
-                current_time = time.time()
-                for motor_id in self.motor_controller.current_motor_motion_type.keys():
-                    if motor_id in self.last_command_times:
-                        silence_time = current_time - self.last_command_times[motor_id]
-                        if silence_time > self.max_silence_time:
-                            logging.critical(f"SAFETY ALERT: Motor {motor_id} has not received commands for {silence_time:.1f}s! Attempting emergency stop.")
-                            try:
-                                # Emergency stop the motor
-                                self.motor_controller.disable_motor(motor_can_id=motor_id)
-                                logging.info(f"Emergency stop sent to motor {motor_id}")
-                            except Exception as e:
-                                logging.error(f"Failed to emergency stop motor {motor_id}: {e}")
-                                
-            except Exception as e:
-                logging.error(f"Error in safety watchdog: {e}")
-                
-            time.sleep(self.check_interval)
