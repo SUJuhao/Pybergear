@@ -17,7 +17,7 @@ import sys
 if __name__ == "__main__":
     # Set up logging
     # NOTE: Change the logging level to DEBUG for more detailed output
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+    logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
     
     # Suppress matplotlib/PIL debug output
     logging.getLogger('matplotlib').setLevel(logging.WARNING)
@@ -26,7 +26,7 @@ if __name__ == "__main__":
 
     # Serial port name, change to your actual port
     # NOTE: Use different USB port on PC will require different serial port name
-    serial_port_name = "/dev/tty.usbserial-2120"  
+    serial_port_name = "auto"  
     # data_event = threading.Event()
     # Logger parameters
     threads = []                       # List to store thread objects
@@ -89,21 +89,21 @@ if __name__ == "__main__":
             )
             logging.info(f"Motor {motor_id} zero position set.")
         # Change CAN ID from 1 to 102 if 102 not in the list
-        if 102 not in motor_controller.current_motor_motion_type:
-            # Change CAN ID of motor 1 to 102
-            logging.info("Changing CAN ID of motor 1 to 102...")
-            Cybergear.set_can_id(
-                motor_controller,
-                motor_can_id=1,                       # Motor Original ID
-                target_can_id=102                       # New CAN ID
-            )
-            time.sleep(0.01)  # Allow time for the motor controller to initialize better not remove it
-            Cybergear.set_zero_position(
-                motor_controller,
-                motor_can_id=102,              # Motor ID
-            )
-            logging.info(f"Motor {102} zero position set.")
-        time.sleep(0.01)  # Allow time for the motor controller to initialize better not remove it
+        # if 102 not in motor_controller.current_motor_motion_type:
+        # Change CAN ID of motor 1 to 102
+        logging.info("Changing CAN ID of motor 1 to 102...")
+        Cybergear.set_can_id(
+            motor_controller,
+            motor_can_id=1,                       # Motor Original ID
+            target_can_id=102                       # New CAN ID
+        )
+        time.sleep(1)  # Allow time for the motor controller to initialize better not remove it
+        Cybergear.set_zero_position(
+            motor_controller,
+            motor_can_id=102,              # Motor ID
+        )
+        logging.info(f"Motor {102} zero position set.")
+        time.sleep(1)  # Allow time for the motor controller to initialize better not remove it
 
         # endregion
 

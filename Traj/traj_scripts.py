@@ -136,6 +136,19 @@ if __name__ == "__main__":
          motor_positions.append(motor_pos)
          motor_velocities.append(motor_vel)
 
+    # Automatically drop the last row from all data arrays
+    print(f"Original data length: {len(time_points)} points")
+    if len(time_points) > 1:  # Only drop if we have more than 1 point
+        time_points = time_points[:-1]
+        euc_positions = euc_positions[:-1]
+        euc_velocities = euc_velocities[:-1]
+        joint_positions = joint_positions[:-1]
+        joint_velocities = joint_velocities[:-1]
+        motor_positions = motor_positions[:-1]
+        motor_velocities = motor_velocities[:-1]
+        print(f"After dropping last row: {len(time_points)} points")
+    else:
+        print("Warning: Only 1 data point available, cannot drop last row")
 
     # Save data to CSV files with 2 decimal places
     # Euclidean Space
