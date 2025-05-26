@@ -781,7 +781,7 @@ class MotorTask:
         log_buffer             # dict, buffer for logging target and sensor data for this thread
     ):
         
-        load_result = load_and_validate_trajectory(csv_file_path, motor_traj_num, expected_ctrl_frequency_hz)
+        load_result = MotorTask.load_and_validate_trajectory(csv_file_path, motor_traj_num, expected_ctrl_frequency_hz)
         if load_result is None:
             return
             
@@ -876,7 +876,7 @@ class MotorTask:
     ):
         
         try:
-            load_result = load_and_validate_trajectory(csv_file_path, motor_traj_num, expected_ctrl_frequency_hz)
+            load_result = MotorTask.load_and_validate_trajectory(csv_file_path, motor_traj_num, expected_ctrl_frequency_hz)
             if load_result is None:
                 logging.error(f"Motor {motor_id}: Failed to load trajectory, exiting task")
                 return
