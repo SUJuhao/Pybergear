@@ -1,14 +1,19 @@
 import numpy as np
-import math
+import os
+import sys
+
+# Add parent directory to path for config_loader import
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+from config_loader import get_config
 
 
 class JointEuclidean:
     def __init__(self):
         """ euclidean space <==> joint space <==> motor space """
-        # ontology parameters
-        self.joint_start = np.array([-math.pi/2, 0.425, 0.7])
-        # from joint space to motor space
-        self.gear_ratio = np.array([-0.00280, -0.01615, 2.5*1e-4])
+        # Load parameters from configuration
+        config = get_config()
+        self.joint_start = config.get_joint_start()
+        self.gear_ratio = config.get_gear_ratio()
 
     def pos_euclidean_to_joint(self, euc_pos: np.ndarray) -> np.ndarray:
         """
@@ -18,8 +23,8 @@ class JointEuclidean:
         """
         # Calculate the joint angles based on the Euclidean position
         joint_pos = np.zeros(3)
-        joint_pos[0] = math.atan2(euc_pos[1], euc_pos[0]) - self.joint_start[0]
-        joint_pos[1] = math.sqrt(euc_pos[0]**2 + euc_pos[1]**2) - self.joint_start[1]
+        joint_pos[0] = np.arctan2(euc_pos[1], euc_pos[0]) - self.joint_start[0]
+        joint_pos[1] = np.sqrt(euc_pos[0]**2 + euc_pos[1]**2) - self.joint_start[1]
         joint_pos[2] = self.joint_start[2] - euc_pos[2] # in case of sigularity
         return joint_pos
 
@@ -31,8 +36,8 @@ class JointEuclidean:
         """
         # Calculate the Euclidean position based on the joint angles
         euc_pos = np.zeros(3)
-        euc_pos[0] = (joint_pos[1] + self.joint_start[1]) * math.cos(joint_pos[0] + self.joint_start[0])
-        euc_pos[1] = (joint_pos[1] + self.joint_start[1]) * math.sin(joint_pos[0] + self.joint_start[0])
+        euc_pos[0] = (joint_pos[1] + self.joint_start[1]) * np.cos(joint_pos[0] + self.joint_start[0])
+        euc_pos[1] = (joint_pos[1] + self.joint_start[1]) * np.sin(joint_pos[0] + self.joint_start[0])
         euc_pos[2] = self.joint_start[2] - joint_pos[2]
         return euc_pos
 
@@ -45,11 +50,11 @@ class JointEuclidean:
         # Calculate the Euclidean velocity based on the joint velocities
         euc_vel = np.zeros(3)
         
-        euc_vel[0] = joint_vel[1] * math.cos(joint_pos[0]+self.joint_start[0]) \
-                   - joint_vel[0] * math.sin(joint_pos[0]+self.joint_start[0]) * (joint_pos[1] + self.joint_start[1])
+        euc_vel[0] = joint_vel[1] * np.cos(joint_pos[0]+self.joint_start[0]) \
+                   - joint_vel[0] * np.sin(joint_pos[0]+self.joint_start[0]) * (joint_pos[1] + self.joint_start[1])
         
-        euc_vel[1] = joint_vel[1] * math.sin(joint_pos[0]+self.joint_start[0]) \
-                   + joint_vel[0] * math.cos(joint_pos[0]+self.joint_start[0]) * (joint_pos[1] + self.joint_start[1])
+        euc_vel[1] = joint_vel[1] * np.sin(joint_pos[0]+self.joint_start[0]) \
+                   + joint_vel[0] * np.cos(joint_pos[0]+self.joint_start[0]) * (joint_pos[1] + self.joint_start[1])
         
         euc_vel[2] = -joint_vel[2]
         
@@ -64,8 +69,8 @@ class JointEuclidean:
         joint_pos = self.pos_euclidean_to_joint(euc_pos)
         # Calculate the joint velocities based on the Euclidean velocity
         joint_vel = np.zeros(3)
-        joint_vel[0] = (euc_vel[1]* math.cos(joint_pos[0] + self.joint_start[0]) - euc_vel[0] * math.sin(joint_pos[0] + self.joint_start[0])) / (joint_pos[1] + self.joint_start[1])
-        joint_vel[1] = euc_vel[0] * math.cos(joint_pos[0] + self.joint_start[0]) + euc_vel[1] * math.sin(joint_pos[0] + self.joint_start[0])
+        joint_vel[0] = (euc_vel[1]* np.cos(joint_pos[0] + self.joint_start[0]) - euc_vel[0] * np.sin(joint_pos[0] + self.joint_start[0])) / (joint_pos[1] + self.joint_start[1])
+        joint_vel[1] = euc_vel[0] * np.cos(joint_pos[0] + self.joint_start[0]) + euc_vel[1] * np.sin(joint_pos[0] + self.joint_start[0])
         joint_vel[2] = -euc_vel[2]
         return joint_vel
 

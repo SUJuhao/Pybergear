@@ -5,6 +5,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from mpl_toolkits.mplot3d import Axes3D
 from joint_euclidean import JointEuclidean
 from poly_nominal_traj import Trajectory
+from config_loader import get_config
 import numpy as np
 from matplotlib import pyplot as plt
 import pandas as pd # Import pandas library for handling CSV files
@@ -37,7 +38,12 @@ coeff_mats = [
 #endregion example trajectory parameters
 
 class TrajWrapper:
-    def __init__(self, scale=1.0):
+    def __init__(self, scale=None):
+        # Load scale factor from configuration if not provided
+        if scale is None:
+            config = get_config()
+            scale = config.get_trajectory_scale_factor()
+        
         self.traj = Trajectory(durations=durations, coeff_mats=coeff_mats)
         self.traj.scale_duration(scale)   # scale the duration of the trajectory
         self.space_converter = JointEuclidean()
@@ -66,9 +72,12 @@ class TrajWrapper:
 
 
 if __name__ == "__main__":
-    ## NOTE scale shall be 50. for real crane deployment NOTE ##
-    traj_wrapper = TrajWrapper(scale=40.)
-    ## NOTE scale shall be 50. for real crane deployment NOTE ##
+    # Load scale factor from configuration
+    config = get_config()
+    scale_factor = config.get_trajectory_scale_factor()
+    print(f"Using scale factor: {scale_factor} (from configuration)")
+    
+    traj_wrapper = TrajWrapper(scale=scale_factor)
 
     duration = traj_wrapper.get_total_duration()
     print("Total Duration:", duration)
@@ -127,6 +136,19 @@ if __name__ == "__main__":
          motor_positions.append(motor_pos)
          motor_velocities.append(motor_vel)
 
+    # Automatically drop the last row from all data arrays
+    print(f"Original data length: {len(time_points)} points")
+    if len(time_points) > 1:  # Only drop if we have more than 1 point
+        time_points = time_points[:-1]
+        euc_positions = euc_positions[:-1]
+        euc_velocities = euc_velocities[:-1]
+        joint_positions = joint_positions[:-1]
+        joint_velocities = joint_velocities[:-1]
+        motor_positions = motor_positions[:-1]
+        motor_velocities = motor_velocities[:-1]
+        print(f"After dropping last row: {len(time_points)} points")
+    else:
+        print("Warning: Only 1 data point available, cannot drop last row")
 
     # Save data to CSV files with 2 decimal places
     # Euclidean Space
@@ -195,5 +217,5 @@ if __name__ == "__main__":
     ax.set_ylabel('Y')
     ax.set_zlabel('Z')
     ax.set_title('Trajectory in Euclidean Space (Uniform Time Steps)') # Added description
-    plt.show()
+    # plt.show()
     # endregion

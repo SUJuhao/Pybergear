@@ -1,5 +1,4 @@
 numpy
 matplotlib
 pyserial
-python-math
 pandas
