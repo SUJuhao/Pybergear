@@ -217,5 +217,5 @@ if __name__ == "__main__":
     ax.set_ylabel('Y')
     ax.set_zlabel('Z')
     ax.set_title('Trajectory in Euclidean Space (Uniform Time Steps)') # Added description
-    plt.show()
+    # plt.show()
     # endregion

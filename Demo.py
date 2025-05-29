@@ -105,251 +105,255 @@ if __name__ == "__main__":
     csv_file = 'Traj/motor_state_vs_time_uniform.csv'
 
     # Automatic workflow: Initialize twice, then run once
-    for run_iteration in range(3):
-        # NOTE: The rotation motor will reset its CAN ID to 1 after power on.
-        # NOTE: The first run of the program may not able to move rotation motor.
-        # NOTE: But it will reset its CAN ID to 102, and the next run will be able to move it.
-        # First two iterations: initialization only (flag_run = False) to make sure the rotation motor is set to 102
-        # Third iteration: actual trajectory execution (flag_run = True)
-        flag_run = (run_iteration == 2)
-        
-        if run_iteration == 0:
-            logging.info("="*60)
-            logging.info("STARTING AUTOMATIC WORKFLOW")
-            logging.info("="*60)
-            logging.info(f"ITERATION {run_iteration + 1}/3: First Initialization (flag_run = {flag_run})")
-        elif run_iteration == 1:
-            logging.info("="*60)
-            logging.info(f"ITERATION {run_iteration + 1}/3: Second Initialization (flag_run = {flag_run})")
-        else:
-            logging.info("="*60)
-            logging.info(f"ITERATION {run_iteration + 1}/3: Trajectory Execution (flag_run = {flag_run})")
-        logging.info("="*60)
-
-        # data_event = threading.Event()
-        # Logger parameters
-        threads = []                       # List to store thread objects
-
-        try:
-            # Create Cybergear instance (or reuse existing one after first iteration)
+    try:
+        for run_iteration in range(3):
+            # NOTE: The rotation motor will reset its CAN ID to 1 after power on.
+            # NOTE: The first run of the program may not able to move rotation motor.
+            # NOTE: But it will reset its CAN ID to 102, and the next run will be able to move it.
+            # First two iterations: initialization only (flag_run = False) to make sure the rotation motor is set to 102
+            # Third iteration: actual trajectory execution (flag_run = True)
+            flag_run = (run_iteration == 2)
+            
             if run_iteration == 0:
-                # region Initialize Cybergear (First time only)
-                motor_controller = Cybergear(baud_rate=921600, port=serial_port_name)
-                
-                # Log detected motors
-                logging.info(f"Detected motors: {list(motor_controller.current_motor_motion_type.keys())}")
-                # endregion
+                logging.info("="*60)
+                logging.info("STARTING AUTOMATIC WORKFLOW")
+                logging.info("="*60)
+                logging.info(f"ITERATION {run_iteration + 1}/3: First Initialization (flag_run = {flag_run})")
+            elif run_iteration == 1:
+                logging.info("="*60)
+                logging.info(f"ITERATION {run_iteration + 1}/3: Second Initialization (flag_run = {flag_run})")
             else:
-                # For subsequent iterations, re-detect motors to check connection
-                logging.info("Re-detecting motors for iteration {run_iteration + 1}...")
-                motor_controller._test_connection_and_discover_motors()
-                logging.info(f"Detected motors: {list(motor_controller.current_motor_motion_type.keys())}")
+                logging.info("="*60)
+                logging.info(f"ITERATION {run_iteration + 1}/3: Trajectory Execution (flag_run = {flag_run})")
+            logging.info("="*60)
 
-            # ============================================================
-            # Uncomment the following lines to set the motor parameters 
-            # used in the sine/cosine traj
-            # ============================================================
-      
-            # # Motion task parameters
-            # mix_amplitude_rad = 1           # Sine wave amplitude (radians)
-            # mix_frequency_hz = 0.25                 # Sine wave frequency (Hz)
-            # mix_duration_sec = 4               # Sine wave duration (seconds)
-            # mix_timestep_sec = 0.05                # Control loop timestep (seconds)
-            # mix_angular_frequency_rad_s = 2 * np.pi * mix_frequency_hz  # Angular frequency (rad/s)
-            # mix_step_amplitude_rad = 0.0           # Step signal amplitude (radians)
-            # # Speed task parameters
-            # speed_amplitude_rad = np.pi * 4        # Speed amplitude (radians)
-            # speed_frequency_hz = 0.5               # Speed frequency (Hz)
-            # speed_duration_sec = 10.0              # Hold duration (seconds, optional)
-            # speed_timestep_sec = 0.2               # Control loop timestep (seconds)
-            # # Position task parameters
-            # pos_amplitude_rad = np.pi * 4          # Position amplitude (radians)
-            # pos_frequency_hz = 1                 # Position frequency (Hz)
-            # pos_duration_sec = 10.0                 # Position duration (seconds)
-            # pos_timestep_sec = 0.2                 # Control loop timestep (seconds)
-            # pos_speed_limit = 10                    # Speed limit (rad/s)
+            # data_event = threading.Event()
+            # Logger parameters
+            threads = []                       # List to store thread objects
 
-            # Set current position as zero position for all detected motors
-            logging.info("Setting zero position for all detected motors...")
-            for motor_id in motor_controller.current_motor_motion_type.keys():
-                Cybergear.set_zero_position(
-                    motor_controller,
-                    motor_can_id=motor_id,              # Motor ID
-                )
-                logging.info(f"Motor {motor_id} zero position set.")
-                
-            # Change CAN ID from 1 to 102 if needed
-            if 1 in motor_controller.current_motor_motion_type:
-                logging.info("Changing CAN ID of motor 1 to 102...")
-                Cybergear.set_can_id(
-                    motor_controller,
-                    motor_can_id=1,                       # Motor Original ID
-                    target_can_id=102                       # New CAN ID
-                )
-                time.sleep(1)  # Allow time for the motor controller to initialize better not remove it
-                Cybergear.set_zero_position(
-                    motor_controller,
-                    motor_can_id=102,              # Motor ID
-                )
-                logging.info(f"Motor {102} zero position set.")
-                time.sleep(1)  # Allow time for the motor controller to initialize better not remove it
+            try:
+                # Create Cybergear instance (or reuse existing one after first iteration)
+                if run_iteration == 0:
+                    # region Initialize Cybergear (First time only)
+                    motor_controller = Cybergear(baud_rate=921600, port=serial_port_name)
+                    
+                    # Log detected motors
+                    logging.info(f"Detected motors: {list(motor_controller.current_motor_motion_type.keys())}")
+                    # endregion
+                else:
+                    # For subsequent iterations, re-detect motors to check connection
+                    logging.info("Re-detecting motors for iteration {run_iteration + 1}...")
+                    motor_controller._test_connection_and_discover_motors()
+                    logging.info(f"Detected motors: {list(motor_controller.current_motor_motion_type.keys())}")
 
-            # region Start multithreading tasks for motors
+                # ============================================================
+                # Uncomment the following lines to set the motor parameters 
+                # used in the sine/cosine traj
+                # ============================================================
+          
+                # # Motion task parameters
+                # mix_amplitude_rad = 1           # Sine wave amplitude (radians)
+                # mix_frequency_hz = 0.25                 # Sine wave frequency (Hz)
+                # mix_duration_sec = 4               # Sine wave duration (seconds)
+                # mix_timestep_sec = 0.05                # Control loop timestep (seconds)
+                # mix_angular_frequency_rad_s = 2 * np.pi * mix_frequency_hz  # Angular frequency (rad/s)
+                # mix_step_amplitude_rad = 0.0           # Step signal amplitude (radians)
+                # # Speed task parameters
+                # speed_amplitude_rad = np.pi * 4        # Speed amplitude (radians)
+                # speed_frequency_hz = 0.5               # Speed frequency (Hz)
+                # speed_duration_sec = 10.0              # Hold duration (seconds, optional)
+                # speed_timestep_sec = 0.2               # Control loop timestep (seconds)
+                # # Position task parameters
+                # pos_amplitude_rad = np.pi * 4          # Position amplitude (radians)
+                # pos_frequency_hz = 1                 # Position frequency (Hz)
+                # pos_duration_sec = 10.0                 # Position duration (seconds)
+                # pos_timestep_sec = 0.2                 # Control loop timestep (seconds)
+                # pos_speed_limit = 10                    # Speed limit (rad/s)
 
-            # Initialize safety watchdog only for trajectory execution
-            if flag_run:
-                safety_watchdog = MotorSafetyWatchdog(motor_controller, check_interval=0.5, max_silence_time=2.0)
-                safety_watchdog.start()
-
-            # TODO: Make loop for MechPos access
-            # Cybergear.read_mechPos(
-            #     motor_controller,
-            #     motor_can_id=101,                    
-            # )
-            # logging.info(f'Reading mechpos... on motor 101')
-            # time.sleep(1.0)  # Allow time for the motor controller to initialize
-
-            # Initialize log buffers for each motor
-            log_buffers = {}                   # Dictionary to store log buffers for each motor
-            # Create logger for all motors
-            for motor_id in [1, 100, 101, 102]:
-                log_buffers[motor_id] = {
-                    'target_angle': [], 'target_speed': [], 'time': [],
-                    'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
-                }
-
-            if flag_run:
-                logging.info("Starting trajectory execution threads...")
-                # Start thread for cybergear 100 Trolley motor by motion control
-                if 100 in motor_controller.current_motor_motion_type:
-                    t1 = threading.Thread(
-                        # ============================================================
-                        # Uncomment the following lines to use motion control 
-                        # for the trolley motor
-                        # ============================================================
-                        
-                        # target=motor_task_for_motion_traj,
-                        # args=(
-                        #     motor_controller,
-                        #     100,                        # motor_id
-                        #     csv_file,                   # direction
-                        #     2,                          # motor_traj_num trolley motor
-                        #     task_direction,             # +1 for root to end, -1 for end to root
-                        #     10,                         # expected_ctrl_frequency_hz
-                        #     Kp_gain_100,                # Kp_gain
-                        #     Kd_gain_100,                # Kd_gain
-                        #     log_buffers[100]
-                        # )
-                        
-                        # ============================================================
-                        # Uncomment the following lines to use speed control 
-                        # for the trolley motor
-                        # ============================================================
-                        target=MotorTask.motor_task_for_speed_traj,
-                        args=(
-                            motor_controller,
-                            100,
-                            csv_file,
-                            2,
-                            task_direction, # +1 for root to end, -1 for end to root
-                            10,
-                            log_buffers[100]
-                        ),
-                        name=f"Motor_100_Thread"
+                # Set current position as zero position for all detected motors
+                logging.info("Setting zero position for all detected motors...")
+                for motor_id in motor_controller.current_motor_motion_type.keys():
+                    Cybergear.set_zero_position(
+                        motor_controller,
+                        motor_can_id=motor_id,              # Motor ID
                     )
-                    threads.append(t1)
-
-                # Starting thread for gear 102 Rotation motor by speed control
-                if True:
-                # if 102 in motor_controller.current_motor_motion_type:
-                    t2 = threading.Thread(
-                        # ============================================================
-                        # Uncomment the following lines to use speed control 
-                        # for the rotation motor
-                        # ============================================================
-                        target=MotorTask.motor_task_for_speed_traj,
-                        args=(
-                            motor_controller,
-                            102,                        # motor_id
-                            csv_file,                   # direction
-                            1,                          # motor_traj_num
-                            task_direction,                         # +1 for cw, -1 for ccw (top view)
-                            10,                         # expected_ctrl_frequency_hz
-                            log_buffers[102]
-                        ),
-                        name=f"Motor_102_Thread"
+                    logging.info(f"Motor {motor_id} zero position set.")
+                    
+                # Change CAN ID from 1 to 102 if needed
+                if 1 in motor_controller.current_motor_motion_type:
+                    logging.info("Changing CAN ID of motor 1 to 102...")
+                    Cybergear.set_can_id(
+                        motor_controller,
+                        motor_can_id=1,                       # Motor Original ID
+                        target_can_id=102                       # New CAN ID
                     )
-                    threads.append(t2)
-
-                # Start thread for cybergear 101 Lifting motor by motion control
-                if 101 in motor_controller.current_motor_motion_type:
-                    t3 = threading.Thread(
-                        # ============================================================
-                        # Uncomment the following lines to use motion control 
-                        # for the lifting motor
-                        # ============================================================
-                        # target=motor_task_for_motion_traj,
-                        # args=(
-                        #     motor_controller,
-                        #     101,                        # motor_id
-                        #     csv_file,                   # direction
-                        #     3,                          # motor_traj_num lifting motor
-                        #     task_direction,             # +1 for top to bottom, -1 for bottom to top
-                        #     10,                         # expected_ctrl_frequency_hz
-                        #     Kp_gain_102,                # Kp_gain
-                        #     Kd_gain_102,                # Kd_gain
-                        #     log_buffers[101]
-                        # )
-                        
-                        # ============================================================
-                        # Uncomment the following lines to use speed control 
-                        # for the lifting motor
-                        # ============================================================
-                        target=MotorTask.motor_task_for_speed_traj,
-                        args=(
-                            motor_controller,
-                            101,
-                            csv_file,
-                            3,
-                            task_direction,  #+1 for top to bottom, -1 for bottom to top
-                            10,
-                            log_buffers[101]
-                        ),
-                        name=f"Motor_101_Thread"
+                    time.sleep(1)  # Allow time for the motor controller to initialize better not remove it
+                    Cybergear.set_zero_position(
+                        motor_controller,
+                        motor_can_id=102,              # Motor ID
                     )
-                    threads.append(t3)
+                    logging.info(f"Motor {102} zero position set.")
+                    time.sleep(1)  # Allow time for the motor controller to initialize better not remove it
 
-                # Start and join all threads
-                for t in threads:
-                    t.start()
-                
-                # Join threads with timeout to prevent infinite waiting
-                for t in threads:
+                # region Start multithreading tasks for motors
+
+                # Initialize safety watchdog only for trajectory execution
+                if flag_run:
+                    safety_watchdog = MotorSafetyWatchdog(motor_controller, check_interval=0.5, max_silence_time=2.0)
+                    safety_watchdog.start()
+
+                # TODO: Make loop for MechPos access
+                # Cybergear.read_mechPos(
+                #     motor_controller,
+                #     motor_can_id=101,                    
+                # )
+                # logging.info(f'Reading mechpos... on motor 101')
+                # time.sleep(1.0)  # Allow time for the motor controller to initialize
+
+                # Initialize log buffers for each motor
+                log_buffers = {}                   # Dictionary to store log buffers for each motor
+                # Create logger for all motors
+                for motor_id in [1, 100, 101, 102]:
+                    log_buffers[motor_id] = {
+                        'target_angle': [], 'target_speed': [], 'time': [],
+                        'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
+                    }
+
+                if flag_run:
+                    logging.info("Starting trajectory execution threads...")
+                    # Start thread for cybergear 100 Trolley motor by motion control
+                    if 100 in motor_controller.current_motor_motion_type:
+                        t1 = threading.Thread(
+                            # ============================================================
+                            # Uncomment the following lines to use motion control 
+                            # for the trolley motor
+                            # ============================================================
+                            
+                            # target=motor_task_for_motion_traj,
+                            # args=(
+                            #     motor_controller,
+                            #     100,                        # motor_id
+                            #     csv_file,                   # direction
+                            #     2,                          # motor_traj_num trolley motor
+                            #     task_direction,             # +1 for root to end, -1 for end to root
+                            #     10,                         # expected_ctrl_frequency_hz
+                            #     Kp_gain_100,                # Kp_gain
+                            #     Kd_gain_100,                # Kd_gain
+                            #     log_buffers[100]
+                            # )
+                            
+                            # ============================================================
+                            # Uncomment the following lines to use speed control 
+                            # for the trolley motor
+                            # ============================================================
+                            target=MotorTask.motor_task_for_speed_traj,
+                            args=(
+                                motor_controller,
+                                100,
+                                csv_file,
+                                2,
+                                task_direction, # +1 for root to end, -1 for end to root
+                                10,
+                                log_buffers[100]
+                            ),
+                            name=f"Motor_100_Thread"
+                        )
+                        threads.append(t1)
+
+                    # Starting thread for gear 102 Rotation motor by speed control
+                    if True:
+                    # if 102 in motor_controller.current_motor_motion_type:
+                        t2 = threading.Thread(
+                            # ============================================================
+                            # Uncomment the following lines to use speed control 
+                            # for the rotation motor
+                            # ============================================================
+                            target=MotorTask.motor_task_for_speed_traj,
+                            args=(
+                                motor_controller,
+                                102,                        # motor_id
+                                csv_file,                   # direction
+                                1,                          # motor_traj_num
+                                task_direction,                         # +1 for cw, -1 for ccw (top view)
+                                10,                         # expected_ctrl_frequency_hz
+                                log_buffers[102]
+                            ),
+                            name=f"Motor_102_Thread"
+                        )
+                        threads.append(t2)
+
+                    # Start thread for cybergear 101 Lifting motor by motion control
+                    if 101 in motor_controller.current_motor_motion_type:
+                        t3 = threading.Thread(
+                            # ============================================================
+                            # Uncomment the following lines to use motion control 
+                            # for the lifting motor
+                            # ============================================================
+                            # target=motor_task_for_motion_traj,
+                            # args=(
+                            #     motor_controller,
+                            #     101,                        # motor_id
+                            #     csv_file,                   # direction
+                            #     3,                          # motor_traj_num lifting motor
+                            #     task_direction,             # +1 for top to bottom, -1 for bottom to top
+                            #     10,                         # expected_ctrl_frequency_hz
+                            #     Kp_gain_102,                # Kp_gain
+                            #     Kd_gain_102,                # Kd_gain
+                            #     log_buffers[101]
+                            # )
+                            
+                            # ============================================================
+                            # Uncomment the following lines to use speed control 
+                            # for the lifting motor
+                            # ============================================================
+                            target=MotorTask.motor_task_for_speed_traj,
+                            args=(
+                                motor_controller,
+                                101,
+                                csv_file,
+                                3,
+                                task_direction,  #+1 for top to bottom, -1 for bottom to top
+                                10,
+                                log_buffers[101]
+                            ),
+                            name=f"Motor_101_Thread"
+                        )
+                        threads.append(t3)
+
+                    # Start and join all threads
+                    for t in threads:
+                        t.start()
+                    
+                    # Join threads with timeout to prevent infinite waiting
+                    for t in threads:
+                        try:
+                            t.join(timeout=30.0)  # 30 second timeout per thread
+                            if t.is_alive():
+                                logging.warning(f"Thread {t.name} did not finish within timeout")
+                        except Exception as e:
+                            logging.error(f"Error joining thread {t.name}: {e}")
+                else:
+                    logging.info("Initialization complete. No trajectory commands sent (flag_run = False)")
+
+            except Exception as e:
+                # Handle exceptions and log errors
+                logging.error(f"Critical error occurred during iteration {run_iteration + 1}: {e}")
+                # Clean up any resources before exiting
+                if 'motor_controller' in locals() and motor_controller is not None:
                     try:
-                        t.join(timeout=30.0)  # 30 second timeout per thread
-                        if t.is_alive():
-                            logging.warning(f"Thread {t.name} did not finish within timeout")
-                    except Exception as e:
-                        logging.error(f"Error joining thread {t.name}: {e}")
-            else:
-                logging.info("Initialization complete. No trajectory commands sent (flag_run = False)")
-
-        except Exception as e:
-            # Handle exceptions and log errors
-            logging.error(f"An error occurred during iteration {run_iteration + 1}: {e}")
-        
-        finally:
-            # Cleanup for this iteration
-            # Stop safety watchdog if it was started
-            if flag_run and 'safety_watchdog' in locals():
-                safety_watchdog.stop()
-                
+                        motor_controller.close_serial_port()
+                    except:
+                        pass
+                sys.exit(1)  # Exit with error code 1
+            
             # Add delay between iterations for motor settling
             if run_iteration < 2:  # Don't delay after the final iteration
                 logging.info(f"Iteration {run_iteration + 1} complete. Waiting 2 seconds before next iteration...")
                 time.sleep(2)
-    
-    # endregion
+
+    except Exception as e:
+        logging.error(f"Fatal error in main program: {e}")
+        sys.exit(1)  # Exit with error code 1
 
     #region Final cleanup and save plots
     try:

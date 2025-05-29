@@ -60,7 +60,7 @@ def visualize_traj_in_euc():
     ax.legend()
     plt.title('3D Trajectory')
     plt.savefig(os.path.join(output_dir, "euc_pos_trajectory.png"))
-    plt.show()
+    # plt.show()
     # endregion create a 3D plot in euclidean space
 
     # region create a 2D plot in joint space to show the position
@@ -81,7 +81,7 @@ def visualize_traj_in_euc():
     ax3.set_xlabel('Time (s)')  # Adjust units
     ax3.grid(True)
     plt.savefig(os.path.join(output_dir, "joint_pos_vs_t_uniform.png"))
-    plt.show() # Uncomment this line to display the plot
+    # plt.show() # Uncomment this line to display the plot
     # endregion create a 2D plot in joint space to show the position
 
 
@@ -103,7 +103,7 @@ def visualize_traj_in_euc():
     ax3.set_xlabel('Time (s)')  # Adjust units
     ax3.grid(True)
     plt.savefig(os.path.join(output_dir, "motor_vel_vs_t_uniform.png"))
-    plt.show()
+    # plt.show()
     # create a 2D plot in motor space to show the velocities
 
     # region plot the motor positions alongside time
@@ -124,7 +124,7 @@ def visualize_traj_in_euc():
     ax3.set_xlabel('Time (s)')  # Adjust units
     ax3.grid(True)
     plt.savefig(os.path.join(output_dir, "motor_pos_vs_t_uniform.png"))
-    plt.show()
+    # plt.show()
     # create a 2D plot in motor space to show the velocities
 
 
