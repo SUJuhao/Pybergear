@@ -12,6 +12,11 @@ import pandas as pd
 import os
 import sys
 
+# Define the motor IDs
+
+ROTATION_MOTOR_ID = 100
+TROLLEY_MOTOR_ID = 101
+LIFTING_MOTOR_ID = 102
 
 # Safety watchdog class to monitor motor communication
 class MotorSafetyWatchdog:
@@ -87,7 +92,7 @@ class MotorSafetyWatchdog:
 if __name__ == "__main__":
     # Set up logging
     # NOTE: Change the logging level to DEBUG for more detailed output
-    logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
     
     # Suppress matplotlib/PIL debug output
     logging.getLogger('matplotlib').setLevel(logging.WARNING)
@@ -109,8 +114,8 @@ if __name__ == "__main__":
         for run_iteration in range(3):
             # NOTE: The rotation motor will reset its CAN ID to 1 after power on.
             # NOTE: The first run of the program may not able to move rotation motor.
-            # NOTE: But it will reset its CAN ID to 102, and the next run will be able to move it.
-            # First two iterations: initialization only (flag_run = False) to make sure the rotation motor is set to 102
+            # NOTE: But it will reset its CAN ID to ROTATION_MOTOR_ID, and the next run will be able to move it.
+            # First two iterations: initialization only (flag_run = False) to make sure the rotation motor is set to ROTATION_MOTOR_ID
             # Third iteration: actual trajectory execution (flag_run = True)
             flag_run = (run_iteration == 2)
             
@@ -179,20 +184,20 @@ if __name__ == "__main__":
                     )
                     logging.info(f"Motor {motor_id} zero position set.")
                     
-                # Change CAN ID from 1 to 102 if needed
+                # Change CAN ID from 1 to ROTATION_MOTOR_ID if needed
                 if 1 in motor_controller.current_motor_motion_type:
-                    logging.info("Changing CAN ID of motor 1 to 102...")
+                    logging.info(f"Changing CAN ID of motor 1 to {ROTATION_MOTOR_ID}...")
                     Cybergear.set_can_id(
                         motor_controller,
                         motor_can_id=1,                       # Motor Original ID
-                        target_can_id=102                       # New CAN ID
+                        target_can_id=ROTATION_MOTOR_ID                       # New CAN ID
                     )
                     time.sleep(1)  # Allow time for the motor controller to initialize better not remove it
                     Cybergear.set_zero_position(
                         motor_controller,
-                        motor_can_id=102,              # Motor ID
+                        motor_can_id=ROTATION_MOTOR_ID,              # Motor ID
                     )
-                    logging.info(f"Motor {102} zero position set.")
+                    logging.info(f"Motor {ROTATION_MOTOR_ID} zero position set.")
                     time.sleep(1)  # Allow time for the motor controller to initialize better not remove it
 
                 # region Start multithreading tasks for motors
@@ -205,15 +210,15 @@ if __name__ == "__main__":
                 # TODO: Make loop for MechPos access
                 # Cybergear.read_mechPos(
                 #     motor_controller,
-                #     motor_can_id=101,                    
+                #     motor_can_id=TROLLEY_MOTOR_ID,                    
                 # )
-                # logging.info(f'Reading mechpos... on motor 101')
+                # logging.info(f'Reading mechpos... on motor TROLLEY_MOTOR_ID')
                 # time.sleep(1.0)  # Allow time for the motor controller to initialize
 
                 # Initialize log buffers for each motor
                 log_buffers = {}                   # Dictionary to store log buffers for each motor
                 # Create logger for all motors
-                for motor_id in [1, 100, 101, 102]:
+                for motor_id in [1, ROTATION_MOTOR_ID, TROLLEY_MOTOR_ID, LIFTING_MOTOR_ID]:
                     log_buffers[motor_id] = {
                         'target_angle': [], 'target_speed': [], 'time': [],
                         'sensor_angle': [], 'sensor_speed': [], 'sensor_time': []
@@ -221,8 +226,8 @@ if __name__ == "__main__":
 
                 if flag_run:
                     logging.info("Starting trajectory execution threads...")
-                    # Start thread for cybergear 100 Trolley motor by motion control
-                    if 100 in motor_controller.current_motor_motion_type:
+                    # Start thread for cybergear TROLLEY_MOTOR_ID Trolley motor by motion control
+                    if TROLLEY_MOTOR_ID in motor_controller.current_motor_motion_type:
                         t1 = threading.Thread(
                             # ============================================================
                             # Uncomment the following lines to use motion control 
@@ -232,14 +237,14 @@ if __name__ == "__main__":
                             # target=motor_task_for_motion_traj,
                             # args=(
                             #     motor_controller,
-                            #     100,                        # motor_id
+                            #     TROLLEY_MOTOR_ID,                        # motor_id
                             #     csv_file,                   # direction
                             #     2,                          # motor_traj_num trolley motor
                             #     task_direction,             # +1 for root to end, -1 for end to root
                             #     10,                         # expected_ctrl_frequency_hz
-                            #     Kp_gain_100,                # Kp_gain
-                            #     Kd_gain_100,                # Kd_gain
-                            #     log_buffers[100]
+                            #     Kp_gain_TROLLEY_MOTOR_ID,                # Kp_gain
+                            #     Kd_gain_TROLLEY_MOTOR_ID,                # Kd_gain
+                            #     log_buffers[TROLLEY_MOTOR_ID]
                             # )
                             
                             # ============================================================
@@ -249,20 +254,20 @@ if __name__ == "__main__":
                             target=MotorTask.motor_task_for_speed_traj,
                             args=(
                                 motor_controller,
-                                100,
+                                TROLLEY_MOTOR_ID,
                                 csv_file,
                                 2,
                                 task_direction, # +1 for root to end, -1 for end to root
                                 10,
-                                log_buffers[100]
+                                log_buffers[TROLLEY_MOTOR_ID]
                             ),
-                            name=f"Motor_100_Thread"
+                            name=f"Motor_TROLLEY_MOTOR_ID_Thread"
                         )
                         threads.append(t1)
 
-                    # Starting thread for gear 102 Rotation motor by speed control
-                    if True:
-                    # if 102 in motor_controller.current_motor_motion_type:
+                    # Starting thread for gear ROTATION_MOTOR_ID Rotation motor by speed control
+                    # if True:
+                    if ROTATION_MOTOR_ID in motor_controller.current_motor_motion_type:
                         t2 = threading.Thread(
                             # ============================================================
                             # Uncomment the following lines to use speed control 
@@ -271,19 +276,19 @@ if __name__ == "__main__":
                             target=MotorTask.motor_task_for_speed_traj,
                             args=(
                                 motor_controller,
-                                102,                        # motor_id
+                                ROTATION_MOTOR_ID,                        # motor_id
                                 csv_file,                   # direction
                                 1,                          # motor_traj_num
                                 task_direction,                         # +1 for cw, -1 for ccw (top view)
                                 10,                         # expected_ctrl_frequency_hz
-                                log_buffers[102]
+                                log_buffers[ROTATION_MOTOR_ID]
                             ),
-                            name=f"Motor_102_Thread"
+                            name=f"Motor_ROTATION_MOTOR_ID_Thread"
                         )
                         threads.append(t2)
 
-                    # Start thread for cybergear 101 Lifting motor by motion control
-                    if 101 in motor_controller.current_motor_motion_type:
+                    # Start thread for cybergear LIFTING_MOTOR_ID Lifting motor by motion control
+                    if LIFTING_MOTOR_ID in motor_controller.current_motor_motion_type:
                         t3 = threading.Thread(
                             # ============================================================
                             # Uncomment the following lines to use motion control 
@@ -292,14 +297,14 @@ if __name__ == "__main__":
                             # target=motor_task_for_motion_traj,
                             # args=(
                             #     motor_controller,
-                            #     101,                        # motor_id
+                            #     LIFTING_MOTOR_ID,                        # motor_id
                             #     csv_file,                   # direction
                             #     3,                          # motor_traj_num lifting motor
                             #     task_direction,             # +1 for top to bottom, -1 for bottom to top
                             #     10,                         # expected_ctrl_frequency_hz
-                            #     Kp_gain_102,                # Kp_gain
-                            #     Kd_gain_102,                # Kd_gain
-                            #     log_buffers[101]
+                            #     Kp_gain_LIFTING_MOTOR_ID,                # Kp_gain
+                            #     Kd_gain_LIFTING_MOTOR_ID,                # Kd_gain
+                            #     log_buffers[LIFTING_MOTOR_ID]
                             # )
                             
                             # ============================================================
@@ -309,14 +314,14 @@ if __name__ == "__main__":
                             target=MotorTask.motor_task_for_speed_traj,
                             args=(
                                 motor_controller,
-                                101,
+                                LIFTING_MOTOR_ID,    
                                 csv_file,
                                 3,
                                 task_direction,  #+1 for top to bottom, -1 for bottom to top
                                 10,
-                                log_buffers[101]
+                                log_buffers[LIFTING_MOTOR_ID]
                             ),
-                            name=f"Motor_101_Thread"
+                            name=f"Motor_LIFTING_MOTOR_ID_Thread"
                         )
                         threads.append(t3)
 
@@ -327,7 +332,7 @@ if __name__ == "__main__":
                     # Join threads with timeout to prevent infinite waiting
                     for t in threads:
                         try:
-                            t.join(timeout=30.0)  # 30 second timeout per thread
+                            t.join(timeout=90.0)  # 90 second timeout per thread
                             if t.is_alive():
                                 logging.warning(f"Thread {t.name} did not finish within timeout")
                         except Exception as e:
@@ -388,7 +393,8 @@ if __name__ == "__main__":
                         # Align times to the start of the earliest logged event
                         t0 = min(buf['time'][0], buf['sensor_time'][0])
                         t_target = [x - t0 for x in buf['time']]
-                        t_sensor = [x - t0 for x in buf['sensor_time']]
+                        t_sensor = [x - t0 for x in buf[
+                            'sensor_time']]
 
                         plt.figure(figsize=(12, 10)) # Increased figure height
                         plt.subplot(2, 1, 1)
