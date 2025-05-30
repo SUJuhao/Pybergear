@@ -1,6 +1,6 @@
 {
     "trajectory": {
-        "scale_factor": 3.5,
+        "scale_factor": 5,
         "scale_factor_comment": "Scale factor for trajectory duration - shall be 5 for scaled crane deployment due to the gear ratio constraint"
     },
     "joint_euclidean": {

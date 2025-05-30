@@ -50,6 +50,11 @@ KD_MIN = 0.0
 KD_MAX = 5.0
 
 MST_CAN_ID = 0xFF
+
+# PI Controller Coefficients for Speed Control
+SPEED_P_GAIN = 2.0  # Proportional gain for speed control
+SPEED_I_GAIN = 0.1  # Integral gain for speed control
+POSITION_P_GAIN = 1.0  # Proportional gain for position control
 # endregion
 
 # region: Cybergear Class and Utilities
@@ -975,6 +980,144 @@ class MotorTask:
                 logging.debug(f"Stopping motor {motor_id}...")
                 motor_controller.disable_motor(motor_can_id=motor_id)
                 time.sleep(1.0)  # Allow time for the motor to stop
+                logging.debug(f"Motor {motor_id} stopped")
+                time.sleep(1.0)
+                logging.debug(f"Motor {motor_id} thread finished.")
+            except Exception as e:
+                logging.error(f"Motor {motor_id}: Error during cleanup: {e}")
+
+    def motor_task_for_speed_pi_traj(
+        motor_controller,      # Cybergear instance, handles all CAN/serial communication
+        motor_id,              # int, CAN ID of the target motor
+        csv_file_path,         # str, path to the CSV file containing motor state data
+        motor_traj_num,        # int, 1, 2, or 3, specifies which motor trajectory column to use
+        scaling_factor,        # float, factor to scale position and velocity references
+        expected_ctrl_frequency_hz,   # float, the desired actual control loop frequency (Hz)
+        log_buffer             # dict, buffer for logging target and sensor data for this thread
+    ):
+        """
+        Threaded task for speed control using PI controller with position and speed feedback.
+        Uses both position and speed references from trajectory and sensor feedback to calculate
+        control input using a PI controller structure.
+        """
+        try:
+            load_result = MotorTask.load_and_validate_trajectory(csv_file_path, motor_traj_num, expected_ctrl_frequency_hz)
+            if load_result is None:
+                logging.error(f"Motor {motor_id}: Failed to load trajectory, exiting task")
+                return
+                
+            df_motor_state, traj_duration, actual_timestep_sec = load_result
+            pos_col = f'motor_pos_{motor_traj_num}'
+            vel_col = f'motor_vel_{motor_traj_num}'
+            
+            # Enable the motor before starting the task
+            logging.debug(f"Enabling motor {motor_id}...")
+            success = motor_controller.enable_motor(motor_can_id=motor_id)
+            if not success:
+                logging.error(f"Motor {motor_id}: Failed to enable, exiting task")
+                return
+
+            logging.debug(f"Motor {motor_id}: Following trajectory {motor_traj_num} from {csv_file_path} with scaling {scaling_factor} and actual frequency {expected_ctrl_frequency_hz:.2f} Hz.")
+
+            start_time = time.time()
+            command_count = 0
+            
+            # Initialize PI controller variables
+            speed_error_integral = 0.0
+            last_speed_error = 0.0
+            last_position_error = 0.0
+            
+            # The loop controls the timing based on the desired actual frequency
+            while command_count * actual_timestep_sec <= traj_duration + 1e-9:
+                try:
+                    # Calculate timing for control loop
+                    target_command_time_offset = command_count * actual_timestep_sec
+                    target_command_real_time = start_time + target_command_time_offset
+                    time_to_wait = target_command_real_time - time.time()
+                    if time_to_wait > 0:
+                        time.sleep(time_to_wait)
+
+                    current_elapsed_time = time.time() - start_time
+
+                    # Get target position and velocity from trajectory
+                    closest_index = np.searchsorted(df_motor_state['time'], current_elapsed_time, side='left')
+                    closest_index = min(closest_index, len(df_motor_state) - 1)
+                    target_angle_rad = df_motor_state[pos_col].iloc[closest_index] * scaling_factor
+                    target_velocity_rad_s = df_motor_state[vel_col].iloc[closest_index] * scaling_factor
+
+                    # Get current sensor readings
+                    if (motor_id in motor_controller.sensor_angle_log and
+                        motor_controller.sensor_angle_log[motor_id] and
+                        motor_id in motor_controller.sensor_speed_log and
+                        motor_controller.sensor_speed_log[motor_id]):
+                        
+                        current_angle = motor_controller.sensor_angle_log[motor_id][-1]
+                        current_velocity = motor_controller.sensor_speed_log[motor_id][-1]
+                        
+                        # Calculate errors
+                        position_error = target_angle_rad - current_angle
+                        speed_error = target_velocity_rad_s - current_velocity
+                        
+                        # Update integral term (with anti-windup)
+                        speed_error_integral += speed_error * actual_timestep_sec
+                        # Anti-windup: limit integral term
+                        speed_error_integral = np.clip(speed_error_integral, -10.0, 10.0)
+                        
+                        # Calculate control input using PI controller
+                        # Position error contributes to speed reference
+                        position_control = POSITION_P_GAIN * position_error
+                        speed_control = SPEED_P_GAIN * speed_error + SPEED_I_GAIN * speed_error_integral
+                        
+                        # Combine position and speed control
+                        final_speed_command = target_velocity_rad_s + position_control + speed_control
+                        
+                        # Limit the final speed command
+                        final_speed_command = np.clip(final_speed_command, V_MIN, V_MAX)
+                        
+                        # Send speed command to motor
+                        success = motor_controller.set_speed_target(
+                            motor_can_id=motor_id,
+                            target_speed_rad_s=final_speed_command
+                        )
+                        
+                        if not success:
+                            logging.warning(f"Motor {motor_id}: Failed to send speed command at step {command_count}")
+                        
+                        # Log control signals and errors
+                        log_buffer['target_angle'].append(target_angle_rad)
+                        log_buffer['target_speed'].append(target_velocity_rad_s)
+                        log_buffer['time'].append(time.time())
+                        log_buffer['position_error'].append(position_error)
+                        log_buffer['speed_error'].append(speed_error)
+                        log_buffer['speed_integral'].append(speed_error_integral)
+                        log_buffer['final_speed_command'].append(final_speed_command)
+                        
+                        # Log sensor data
+                        log_buffer['sensor_angle'].append(current_angle)
+                        log_buffer['sensor_speed'].append(current_velocity)
+                        log_buffer['sensor_time'].append(time.time())
+                        
+                        # Update last errors for next iteration
+                        last_speed_error = speed_error
+                        last_position_error = position_error
+                    else:
+                        logging.warning(f"Motor {motor_id}: No sensor data available at step {command_count}")
+                    
+                    command_count += 1
+                    
+                except Exception as e:
+                    logging.error(f"Motor {motor_id}: Error in control loop at step {command_count}: {e}")
+                    command_count += 1
+                    
+        except Exception as e:
+            logging.error(f"Motor {motor_id}: Critical error in speed PI trajectory task: {e}")
+            
+        finally:
+            try:
+                logging.info(f"Motor {motor_id}: Trajectory {motor_traj_num} from {csv_file_path} completed.")
+                logging.debug(f"Stopping motor {motor_id}...")
+                motor_controller.disable_motor(motor_can_id=motor_id)
+                time.sleep(1.0)
                 logging.debug(f"Motor {motor_id} stopped")
                 time.sleep(1.0)
                 logging.debug(f"Motor {motor_id} thread finished.")

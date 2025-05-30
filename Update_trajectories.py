@@ -74,12 +74,12 @@ def main():
     # Return to root directory
     os.chdir(root_dir)
     logging.info(f"Returned to root directory: {root_dir}")
-    
-    # # Run the main Demo.py script
-    # logging.info("Running main Demo.py script...")
-    # run_command("python Demo.py", cwd=root_dir)
-    
     logging.info("Trajectory generation completed successfully!")
+
+    # # Run the main Demo.py script
+    logging.info("Running main Demo.py script...")
+    run_command("python Demo.py", cwd=root_dir)
+    logging.info("Demo completed successfully!")
 
 if __name__ == "__main__":
     main() 

@@ -17,6 +17,12 @@ import sys
 ROTATION_MOTOR_ID = 100
 TROLLEY_MOTOR_ID = 101
 LIFTING_MOTOR_ID = 102
+Kp_gain_ROTATION_MOTOR_ID = 1.8
+Kd_gain_ROTATION_MOTOR_ID = 0.5
+# Kp_gain_TROLLEY_MOTOR_ID = 0.01
+# Kd_gain_TROLLEY_MOTOR_ID = 0.001
+# Kp_gain_LIFTING_MOTOR_ID = 0.01
+# Kd_gain_LIFTING_MOTOR_ID = 0.001
 
 # Safety watchdog class to monitor motor communication
 class MotorSafetyWatchdog:
@@ -226,15 +232,53 @@ if __name__ == "__main__":
 
                 if flag_run:
                     logging.info("Starting trajectory execution threads...")
+
+                    # Starting thread for gear ROTATION_MOTOR_ID Rotation motor by speed control
+                    if ROTATION_MOTOR_ID in motor_controller.current_motor_motion_type:
+                        t1 = threading.Thread(
+                            # ============================================================
+                            # Uncomment the following lines to use motion control 
+                            # for the rotation motor
+                            # ============================================================
+                            target=MotorTask.motor_task_for_motion_traj,
+                            args=(
+                                motor_controller,
+                                ROTATION_MOTOR_ID,                        # motor_id
+                                csv_file,                   # direction
+                                1,                          # motor_traj_num rotation motor
+                                task_direction,             # +1 for cw, -1 for ccw (top view)
+                                10,                         # expected_ctrl_frequency_hz
+                                Kp_gain_ROTATION_MOTOR_ID,                # Kp_gain
+                                Kd_gain_ROTATION_MOTOR_ID,                # Kd_gain
+                                log_buffers[ROTATION_MOTOR_ID]
+                            ),
+                            # ============================================================
+                            # Uncomment the following lines to use speed control 
+                            # for the rotation motor
+                            # ============================================================
+                            # target=MotorTask.motor_task_for_speed_traj,
+                            # args=(
+                            #     motor_controller,
+                            #     ROTATION_MOTOR_ID,                        # motor_id
+                            #     csv_file,                   # direction
+                            #     1,                          # motor_traj_num
+                            #     task_direction,                         # +1 for cw, -1 for ccw (top view)
+                            #     10,                         # expected_ctrl_frequency_hz
+                            #     log_buffers[ROTATION_MOTOR_ID]
+                            # ),
+                            name=f"Motor_ROTATION_MOTOR_ID_Thread"
+                        )
+                        threads.append(t1)
+
                     # Start thread for cybergear TROLLEY_MOTOR_ID Trolley motor by motion control
                     if TROLLEY_MOTOR_ID in motor_controller.current_motor_motion_type:
-                        t1 = threading.Thread(
+                        t2 = threading.Thread(
                             # ============================================================
                             # Uncomment the following lines to use motion control 
                             # for the trolley motor
                             # ============================================================
                             
-                            # target=motor_task_for_motion_traj,
+                            # target=MotorTask.motor_task_for_motion_traj,
                             # args=(
                             #     motor_controller,
                             #     TROLLEY_MOTOR_ID,                        # motor_id
@@ -263,29 +307,9 @@ if __name__ == "__main__":
                             ),
                             name=f"Motor_TROLLEY_MOTOR_ID_Thread"
                         )
-                        threads.append(t1)
-
-                    # Starting thread for gear ROTATION_MOTOR_ID Rotation motor by speed control
-                    # if True:
-                    if ROTATION_MOTOR_ID in motor_controller.current_motor_motion_type:
-                        t2 = threading.Thread(
-                            # ============================================================
-                            # Uncomment the following lines to use speed control 
-                            # for the rotation motor
-                            # ============================================================
-                            target=MotorTask.motor_task_for_speed_traj,
-                            args=(
-                                motor_controller,
-                                ROTATION_MOTOR_ID,                        # motor_id
-                                csv_file,                   # direction
-                                1,                          # motor_traj_num
-                                task_direction,                         # +1 for cw, -1 for ccw (top view)
-                                10,                         # expected_ctrl_frequency_hz
-                                log_buffers[ROTATION_MOTOR_ID]
-                            ),
-                            name=f"Motor_ROTATION_MOTOR_ID_Thread"
-                        )
                         threads.append(t2)
+
+                    
 
                     # Start thread for cybergear LIFTING_MOTOR_ID Lifting motor by motion control
                     if LIFTING_MOTOR_ID in motor_controller.current_motor_motion_type:
@@ -294,7 +318,7 @@ if __name__ == "__main__":
                             # Uncomment the following lines to use motion control 
                             # for the lifting motor
                             # ============================================================
-                            # target=motor_task_for_motion_traj,
+                            # target=MotorTask.motor_task_for_motion_traj,
                             # args=(
                             #     motor_controller,
                             #     LIFTING_MOTOR_ID,                        # motor_id
