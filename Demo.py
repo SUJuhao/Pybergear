@@ -113,7 +113,7 @@ if __name__ == "__main__":
     task_direction = 1
     # Read CSV file for trajectory data
     logging.info("Importing trajectory data from CSV file...")
-    csv_file = 'Traj/motor_state_vs_time_uniform.csv'
+    csv_file = 'Traj/motor_state_vs_time_uniform_2.csv'
 
     # Automatic workflow: Initialize twice, then run once
     try:

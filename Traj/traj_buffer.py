@@ -15,7 +15,7 @@ from traj_scripts import TrajWrapper
 
 
 def load_traj_buf():
-    with open("Traj/traj_buffer.txt", "r") as rf:
+    with open("traj_buffer.txt", "r") as rf:
         lines = rf.readlines()
 
     traj_dur_list = []
@@ -84,7 +84,7 @@ class TrajWrapperWrapper(TrajWrapper):
 
 
 if __name__ == "__main__":
-    traj_id = 0 # 
+    traj_id = 2 # 
     traj_durations, traj_coef_mats = load_traj_buf()
     assert traj_id < len(traj_durations), "trajectory id exceeds trajectories number"
 
