@@ -1,12 +1,12 @@
 {
     "trajectory": {
-        "scale_factor": 10,
+        "scale_factor": 3.5,
         "scale_factor_comment": "Scale factor for trajectory duration - shall be 5 for scaled crane deployment due to the gear ratio constraint"
     },
     "joint_euclidean": {
         "joint_start": [-1.5707963267948966, 0.425, 0.7],
         "joint_start_comment": "Starting joint configuration: [rotation_angle, trolley_position, lift_height], NOTE: the third gear ratio is updated from 0.00025 (Harmonic drive) to 0.0027 (Planetary gearbox)",
-        "gear_ratio": [-0.00280, -0.01615, 0.0027], 
+        "gear_ratio": [0.1333, -0.01615, 0.0027], 
         "gear_ratio_comment": "Gear ratios for conversion from joint space to motor space"
     },
     "system": {
