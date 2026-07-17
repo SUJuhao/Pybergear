@@ -76,10 +76,10 @@ def main():
     logging.info(f"Returned to root directory: {root_dir}")
     logging.info("Trajectory generation completed successfully!")
 
-    # # Run the main Demo.py script
-    logging.info("Running main Demo.py script...")
-    run_command("python Demo.py", cwd=root_dir)
-    logging.info("Demo completed successfully!")
+    logging.info(
+        "Trajectory files are ready. Run Demo.py separately after completing "
+        "the staged hardware safety checks."
+    )
 
 if __name__ == "__main__":
-    main() 
+    main()

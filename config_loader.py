@@ -63,4 +63,9 @@ def get_config():
     global _config_loader
     if _config_loader is None:
         _config_loader = ConfigLoader()
-    return _config_loader 
+    return _config_loader
+
+
+def load_config(config_file="config.json"):
+    """Load the complete configuration dictionary."""
+    return ConfigLoader(config_file).config

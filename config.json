@@ -1,7 +1,53 @@
 {
+    "serial": {
+        "port": "auto",
+        "baud_rate": 921600,
+        "read_timeout_s": 0,
+        "write_timeout_s": 0.02,
+        "usb_vid": null,
+        "usb_pid": null,
+        "usb_serial_number": null
+    },
+    "control": {
+        "frequency_hz": 100,
+        "feedback_timeout_s": 0.2,
+        "watchdog_check_interval_s": 0.02,
+        "watchdog_startup_grace_s": 1.0,
+        "motor_order": [100, 101, 102]
+    },
+    "motors": {
+        "rotation": {
+            "can_id": 100,
+            "mode": "motion",
+            "kp": 1.8,
+            "kd": 0.5
+        },
+        "trolley": {
+            "can_id": 101,
+            "mode": "speed",
+            "current_limit_a": 23.0
+        },
+        "lifting": {
+            "can_id": 102,
+            "mode": "speed",
+            "current_limit_a": 23.0
+        }
+    },
+    "startup": {
+        "can_id_remap": {
+            "1": 100
+        },
+        "set_zero_position": false
+    },
     "trajectory": {
+        "file": "Traj/motor_state_vs_time_uniform_2.csv",
+        "direction": 1,
         "scale_factor": 2,
         "scale_factor_comment": "Scale factor for trajectory duration - shall be 5 for scaled crane deployment due to the gear ratio constraint"
+    },
+    "experiment_logging": {
+        "file": "logs/control_run.csv",
+        "history_size": 10000
     },
     "joint_euclidean": {
         "joint_start": [-1.5707963267948966, 0.425, 0.7],
@@ -11,6 +57,6 @@
     },
     "system": {
         "description": "Configuration file for cybergear-based scaled crane system",
-        "version": "1.0"
+        "version": "2.0"
     }
-} 
+}
