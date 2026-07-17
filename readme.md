@@ -116,6 +116,31 @@ starts the TX/RX workers. Configuration is sent in deterministic order, then a
 single scheduler begins. Runtime control records are written under `logs/`,
 which is intentionally ignored by Git.
 
+## Simulation-only manual control page
+
+Launch the dark engineering control demonstrator with:
+
+```bash
+python run_manual_control_demo.py
+```
+
+This page is intentionally isolated from `Cybergear`, the bus manager, and all
+serial APIs. It cannot transmit motor commands. The header always reports
+`HARDWARE DISCONNECTED` and `OUTPUT BLOCKED`.
+
+The demo profile follows the manual-control specification:
+
+- Motor ID 1 — Slewing: `Q/W/E/R/T`;
+- Motor ID 2 — Trolleying: `A/S/D/F/G`;
+- Motor ID 3 — Hoisting: `Z/X/C/V/B`;
+- `Space`: trapezoidal soft stop and disarm;
+- `Enter`: re-arm simulated control.
+
+Default slow-speed spin boxes and **Apply Speed Settings** are available only
+while disarmed. Fast speeds are derived as twice the applied slow magnitude.
+Displayed positions and measured speeds are labelled `SIMULATED RESPONSE` and
+must not be interpreted as physical sensor data.
+
 ## Main modules
 
 - `communication/frame_parser.py`: persistent length-based AT frame parser.
