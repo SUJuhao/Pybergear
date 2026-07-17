@@ -55,3 +55,4 @@ class TimingRecord:
     reference_time_ns: int | None
     submission_time_ns: int
     transmission_time_ns: int
+    feedback_time_ns: int | None = None
