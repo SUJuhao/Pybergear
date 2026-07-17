@@ -16,6 +16,15 @@ class MotorState:
     sequence: int
 
 
+@dataclass(frozen=True)
+class MotorCommand:
+    mode: str
+    target_position_rad: float
+    target_velocity_rad_s: float
+    kp: float = 0.0
+    kd: float = 0.0
+
+
 @dataclass
 class TxItem:
     frame: bytes
