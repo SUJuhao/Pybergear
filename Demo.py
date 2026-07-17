@@ -183,7 +183,8 @@ def main() -> None:
 
         if bus_started:
             controller.emergency_stop_all()
-            time.sleep(0.1)
+            if not controller.wait_until_emergency_sent(timeout_s=1.0):
+                logging.error("Emergency-disable queue did not drain before shutdown")
         experiment_logger.close()
 
         if scheduler is not None:

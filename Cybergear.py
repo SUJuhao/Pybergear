@@ -680,6 +680,9 @@ class Cybergear:
             {motor_id: self.build_disable_frame(motor_id) for motor_id in self.motor_ids}
         )
 
+    def wait_until_emergency_sent(self, timeout_s: float = 1.0) -> bool:
+        return self._require_bus().wait_until_emergency_sent(timeout_s)
+
     def close(self) -> None:
         if self.bus is not None:
             self.bus.close()

@@ -31,9 +31,11 @@ class TxItem:
     motor_id: int | None
     command_type: str
     created_ns: int
+    queue_kind: str = "control"
     reference_time_ns: int | None = None
     submission_time_ns: int | None = None
     sent_event: Event | None = None
+    sent_successfully: bool | None = None
 
     @classmethod
     def create(
@@ -44,6 +46,7 @@ class TxItem:
         sent_event: Event | None = None,
         reference_time_ns: int | None = None,
         submission_time_ns: int | None = None,
+        queue_kind: str = "control",
     ) -> "TxItem":
         created_ns = monotonic_ns()
         return cls(
@@ -51,6 +54,7 @@ class TxItem:
             motor_id=motor_id,
             command_type=command_type,
             created_ns=created_ns,
+            queue_kind=queue_kind,
             reference_time_ns=reference_time_ns,
             submission_time_ns=submission_time_ns or created_ns,
             sent_event=sent_event,

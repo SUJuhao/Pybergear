@@ -45,6 +45,8 @@ class CyberGearBusManager:
         self._urgent_queue: deque[TxItem] = deque()
         self._service_queue: deque[TxItem] = deque()
         self._latest_control: dict[int, TxItem] = {}
+        self._urgent_in_flight = 0
+        self._service_in_flight = 0
 
         self._state_lock = threading.Lock()
         self._states: dict[int, MotorState] = {}
@@ -127,6 +129,7 @@ class CyberGearBusManager:
                     command_type=command_type,
                     reference_time_ns=reference_time_ns,
                     submission_time_ns=submission_time_ns,
+                    queue_kind="control",
                 )
             }
         )
@@ -169,6 +172,7 @@ class CyberGearBusManager:
             motor_id=motor_id,
             command_type=command_type,
             sent_event=sent_event,
+            queue_kind="service",
         )
 
         with self._tx_condition:
@@ -179,14 +183,17 @@ class CyberGearBusManager:
 
         if sent_event is None:
             return True
-        return sent_event.wait(timeout=timeout_s)
+        return sent_event.wait(timeout=timeout_s) and item.sent_successfully is True
 
     def wait_until_service_queue_empty(self, timeout_s: float = 2.0) -> bool:
         deadline = time.monotonic() + timeout_s
         with self._tx_condition:
-            while self._service_queue and time.monotonic() < deadline:
+            while (
+                (self._service_queue or self._service_in_flight)
+                and time.monotonic() < deadline
+            ):
                 self._tx_condition.wait(timeout=min(0.01, deadline - time.monotonic()))
-            return not self._service_queue
+            return not self._service_queue and self._service_in_flight == 0
 
     # ------------------------------------------------------------------
     # Emergency handling
@@ -201,6 +208,7 @@ class CyberGearBusManager:
             # executing after the emergency-disable batch.
             while self._service_queue:
                 dropped = self._service_queue.popleft()
+                dropped.sent_successfully = False
                 if dropped.sent_event is not None:
                     dropped.sent_event.set()
 
@@ -213,6 +221,7 @@ class CyberGearBusManager:
                             frame=frame,
                             motor_id=motor_id,
                             command_type="emergency_disable",
+                            queue_kind="urgent",
                         )
                     )
 
@@ -225,9 +234,20 @@ class CyberGearBusManager:
                             frame=frame,
                             motor_id=motor_id,
                             command_type="emergency_disable",
+                            queue_kind="urgent",
                         )
                     )
             self._tx_condition.notify_all()
+
+    def wait_until_emergency_sent(self, timeout_s: float = 1.0) -> bool:
+        deadline = time.monotonic() + timeout_s
+        with self._tx_condition:
+            while (
+                (self._urgent_queue or self._urgent_in_flight)
+                and time.monotonic() < deadline
+            ):
+                self._tx_condition.wait(timeout=min(0.01, deadline - time.monotonic()))
+            return not self._urgent_queue and self._urgent_in_flight == 0
 
     def reset_emergency_stop(self) -> None:
         self._estop_latched.clear()
@@ -263,6 +283,7 @@ class CyberGearBusManager:
 
             for item in items:
                 if self._shutdown.is_set():
+                    self._finish_item(item, False)
                     return
                 # Emergency commands may pre-empt an in-progress control batch
                 # between frames.
@@ -270,6 +291,7 @@ class CyberGearBusManager:
                     item.command_type not in {"emergency_disable", "disable"}
                     and self._estop_latched.is_set()
                 ):
+                    self._finish_item(item, False)
                     break
                 self._transmit(item)
 
@@ -292,7 +314,9 @@ class CyberGearBusManager:
                     self._last_tx_ns[item.motor_id] = sent_ns
                     self._last_tx_timing[item.motor_id] = timing
                     self._timing_records.append(timing)
+            item.sent_successfully = True
         except Exception:
+            item.sent_successfully = False
             self.tx_errors += 1
             logging.exception(
                 "TX failure for motor=%s type=%s",
@@ -300,8 +324,18 @@ class CyberGearBusManager:
                 item.command_type,
             )
         finally:
-            if item.sent_event is not None:
-                item.sent_event.set()
+            self._finish_item(item, item.sent_successfully is True)
+
+    def _finish_item(self, item: TxItem, successful: bool) -> None:
+        item.sent_successfully = successful
+        with self._tx_condition:
+            if item.queue_kind == "urgent" and self._urgent_in_flight > 0:
+                self._urgent_in_flight -= 1
+            elif item.queue_kind == "service" and self._service_in_flight > 0:
+                self._service_in_flight -= 1
+            self._tx_condition.notify_all()
+        if item.sent_event is not None:
+            item.sent_event.set()
 
     def _take_next_tx_items(self) -> list[TxItem]:
         with self._tx_condition:
@@ -317,10 +351,12 @@ class CyberGearBusManager:
                 return []
             if self._urgent_queue:
                 item = self._urgent_queue.popleft()
+                self._urgent_in_flight += 1
                 self._tx_condition.notify_all()
                 return [item]
             if self._service_queue:
                 item = self._service_queue.popleft()
+                self._service_in_flight += 1
                 self._tx_condition.notify_all()
                 return [item]
 

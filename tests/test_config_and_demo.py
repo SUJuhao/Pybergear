@@ -12,7 +12,7 @@ class RuntimeConfigurationTests(unittest.TestCase):
         self.assertEqual(motors[100]["mode"], "motion")
         self.assertEqual(motors[101]["mode"], "speed")
         self.assertEqual(motors[102]["mode"], "speed")
-        self.assertEqual(config["control"]["frequency_hz"], 100)
+        self.assertEqual(config["control"]["frequency_hz"], 10)
 
     def test_trajectory_path_is_project_relative_and_exists(self):
         config = load_config()

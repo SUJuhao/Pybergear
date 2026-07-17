@@ -1,4 +1,5 @@
 import unittest
+import time
 
 from communication.bus_manager import CyberGearBusManager
 from tests.fakes import FakeSerial
@@ -34,6 +35,21 @@ class EmergencyStopTests(unittest.TestCase):
 
         item = self.bus._take_next_tx_items()[0]
         self.assertEqual(item.command_type, "emergency_disable")
+
+    def test_waits_until_entire_emergency_batch_is_written(self):
+        serial = FakeSerial()
+        bus = CyberGearBusManager(serial, lambda frame, seq: None, (100, 101, 102))
+        bus.start()
+        try:
+            bus.emergency_stop(
+                {100: b"stop-100", 101: b"stop-101", 102: b"stop-102"}
+            )
+            self.assertTrue(bus.wait_until_emergency_sent(timeout_s=0.5))
+        finally:
+            bus.close()
+        self.assertEqual(
+            serial.writes, [b"stop-100", b"stop-101", b"stop-102"]
+        )
 
 
 if __name__ == "__main__":

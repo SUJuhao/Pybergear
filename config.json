@@ -9,7 +9,7 @@
         "usb_serial_number": null
     },
     "control": {
-        "frequency_hz": 100,
+        "frequency_hz": 10,
         "feedback_timeout_s": 0.2,
         "watchdog_check_interval_s": 0.02,
         "watchdog_startup_grace_s": 1.0,
