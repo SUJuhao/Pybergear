@@ -9,9 +9,41 @@ gate.
 Do not advance when the current gate has unresolved parser errors, missing
 feedback, TX/RX errors, unsafe tracking, or failed emergency disable.
 
+## Mandatory offline preflight
+
+1. Run compilation and the complete offline suite:
+
+   ```bash
+   python -m compileall -q .
+   python -m unittest discover -s tests -v
+   ```
+
+2. Dump the exact planned frames without opening the serial port:
+
+   ```bash
+   python Demo.py --config config.gate1.json --dump-frames > frame_dump.txt
+   ```
+
+3. Review the adapter `41 54 ... 0D 0A` envelope, motor IDs, communication
+   types, parameter indexes, current limits, and the first trajectory cycle.
+4. Confirm the selected trajectory begins close enough to the constrained
+   motor's known position that enabling control cannot create an abrupt move.
+5. Retain `frame_dump.txt` with the commit and configuration used for the run.
+
 ## Gate 1: one motor at 10 Hz
 
 Temporarily configure only one mechanically constrained motor.
+
+`Demo.py` enforces the one-motor Gate 1 default. Use a dedicated configuration
+with no unneeded CAN-ID remap or mechanical-zero command, then execute with:
+
+```bash
+python Demo.py --config config.gate1.json --execute-hardware --acknowledge-current-limits
+```
+
+If the chosen motion-mode motor has no `current_limit_a` entry, omit the final
+acknowledgement flag. Add `--allow-can-id-remap` or `--allow-zero-position` only
+when that specific operation is required and has been independently reviewed.
 
 Confirm:
 
@@ -36,6 +68,10 @@ Confirm:
 ## Gate 3: three motors at 20 Hz
 
 Restore motor order `[100, 101, 102]` and set 20 Hz.
+
+Multi-motor execution requires `--allow-multi-motor`. Current-limit and CAN-ID
+flags remain mandatory when the corresponding configuration entries are
+present.
 
 Confirm each scheduler cycle is transmitted in this stable order:
 
@@ -84,3 +120,5 @@ During low-speed, constrained motion:
 - maximum consecutive missing-feedback cycles;
 - median, p95, p99, and maximum timing metrics;
 - operator notes on tracking and emergency-stop behavior.
+- `frame_dump.txt` from the exact configuration used;
+- explicit execution flags used at each gate.

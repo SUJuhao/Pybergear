@@ -53,6 +53,13 @@ KP_MAX = 500.0
 KD_MIN = 0.0
 KD_MAX = 5.0
 
+# The YourCee adapter does not accept a raw CAN frame on its serial port. In AT
+# mode every identifier is left-shifted by three bits; bit 2 marks an extended
+# data frame. The serial packet is then: b"AT" + packed_id + DLC + data + CRLF.
+YOURCEE_EXTENDED_DATA_FRAME_FLAG = 0b100
+DEFAULT_HOST_CAN_ID = 0xFD
+YOURCEE_ENTER_AT_MODE_COMMAND = bytes.fromhex("41 54 2b 41 54 0d 0a")
+
 
 class MotionType(Enum):
     MOTION = 0
@@ -128,8 +135,7 @@ class Cybergear:
 
     def enter_at_mode(self, response_timeout_s: float = 1.0) -> None:
         self._open_serial_port()
-        command = bytes.fromhex("41 54 2b 41 54 0d 0a")
-        self._startup_write(command)
+        self._startup_write(YOURCEE_ENTER_AT_MODE_COMMAND)
 
         response = self._startup_read_until_quiet(response_timeout_s)
         if response != b"OK\r\n":
@@ -199,25 +205,50 @@ class Cybergear:
         self.bus.start()
 
     # ------------------------------------------------------------------
-    # Existing protocol encoding. Kept separate from concurrency changes.
+    # Validated protocol encoding. Kept separate from concurrency changes.
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _pack_yourcee_identifier(
+        communication_type: int,
+        data_field_2: int,
+        motor_can_id: int,
+    ) -> str:
+        """Pack the CyberGear 29-bit ID for the YourCee serial protocol."""
+        if not 0 <= communication_type <= 0x1F:
+            raise ValueError("communication_type must fit in 5 bits")
+        if not 0 <= data_field_2 <= 0xFFFF:
+            raise ValueError("data_field_2 must fit in 16 bits")
+        if not 0 <= motor_can_id <= 0xFF:
+            raise ValueError("motor_can_id must fit in 8 bits")
+
+        can_identifier = (
+            (communication_type << 24) | (data_field_2 << 8) | motor_can_id
+        )
+        adapter_identifier = (
+            can_identifier << 3
+        ) | YOURCEE_EXTENDED_DATA_FRAME_FLAG
+        return adapter_identifier.to_bytes(4, "big").hex(" ")
 
     @staticmethod
     def _generate_can_id_and_com_type(
         communication_type: int,
         motor_can_id: int,
         target_can_id: int = 0,
-        host_id: int = 253,
+        host_id: int = DEFAULT_HOST_CAN_ID,
     ) -> str:
-        motor_can_id_bin = (
-            f"{communication_type:08b}"
-            + f"{target_can_id:08b}"
-            + f"{host_id:08b}"
-            + f"{motor_can_id:08b}"
-            + "100"
+        if not 0 <= target_can_id <= 0xFF:
+            raise ValueError("target_can_id must fit in 8 bits")
+        if not 0 <= host_id <= 0xFF:
+            raise ValueError("host_id must fit in 8 bits")
+        # For ordinary commands bit23..16 is zero. Communication type 7 uses
+        # that byte for the requested new CAN ID. Bit15..8 is the host CAN ID.
+        data_field_2 = (target_can_id << 8) | host_id
+        return Cybergear._pack_yourcee_identifier(
+            communication_type,
+            data_field_2,
+            motor_can_id,
         )
-        hex_str = f"{int(motor_can_id_bin, 2):08X}"
-        return " ".join(hex_str[i : i + 2] for i in range(0, len(hex_str), 2))
 
     def _generate_can_id_and_comm_hex(
         self,
@@ -236,17 +267,6 @@ class Cybergear:
     @staticmethod
     def _hex_command_to_bytes(hex_command: str) -> bytes:
         return bytes.fromhex(hex_command)
-
-    @staticmethod
-    def _map_can_id_to_hex_identifier(motor_can_id: int) -> str:
-        if motor_can_id < 0:
-            raise ValueError("motor_can_id must be non-negative")
-        hex_value = 8 * motor_can_id - 764
-        return format(max(0, min(hex_value, 255)), "02X")
-
-    @staticmethod
-    def _map_hex_identifier_to_can_id(hex_value: int) -> int:
-        return (hex_value + 764) // 8
 
     @staticmethod
     def trans_to_4bit_float(float_num: float) -> str:
@@ -274,7 +294,7 @@ class Cybergear:
         can_id = self._generate_can_id_and_comm_hex(
             CMD_IDENTIFY, motor_can_id, target_can_id=0
         )
-        return f"{can_id} 01 00"
+        return f"{can_id} 08 00 00 00 00 00 00 00 00"
 
     def _generate_enable_payload_hex(self, motor_can_id: int) -> str:
         can_id = self._generate_can_id_and_comm_hex(
@@ -292,7 +312,8 @@ class Cybergear:
         can_id = self._generate_can_id_and_comm_hex(
             CMD_SETZERO, motor_can_id, target_can_id=0
         )
-        return f"{can_id} 08 01 01 00 00 00 00 00 00"
+        # Communication type 6 defines Byte0=1; every other data byte is zero.
+        return f"{can_id} 08 01 00 00 00 00 00 00 00"
 
     def _generate_set_canid_payload_hex(
         self, motor_can_id: int, target_can_id: int
@@ -310,7 +331,8 @@ class Cybergear:
         )
         index_hex = format(parameter_index, "04x")
         index_part = f"{index_hex[:2]} {index_hex[2:]}"
-        return f"{can_id} 08 {index_part} 00 00 00"
+        # Byte0..1=index, Byte2..3=0, Byte4..7=0: exactly eight data bytes.
+        return f"{can_id} 08 {index_part} 00 00 00 00 00 00"
 
     def _generate_motion_mix_payload_hex(
         self,
@@ -321,8 +343,7 @@ class Cybergear:
         Kp: float,
         Kd: float,
     ) -> str:
-        # t_ref is retained for API compatibility with the verified encoder.
-        self._float_to_uint16_hex_pos(t_ref)
+        torque = int(self._float_to_uint16_hex(t_ref, T_MIN, T_MAX), 16)
         position = self._float_to_uint16_hex_pos(p_ref)
         velocity = self._float_to_uint16_hex_vel(v_ref)
         kp = self._float_to_uint16_hex_kp(Kp)
@@ -331,8 +352,12 @@ class Cybergear:
             f"{position[:2]} {position[2:]} {velocity[:2]} {velocity[2:]} "
             f"{kp[:2]} {kp[2:]} {kd[:2]} {kd[2:]}"
         )
-        can_identifier = self._map_can_id_to_hex_identifier(motor_can_id)
-        return f"0b ff fb {can_identifier} 08 {data}"
+        can_identifier = self._pack_yourcee_identifier(
+            CMD_MIXWRITE,
+            torque,
+            motor_can_id,
+        )
+        return f"{can_identifier} 08 {data}"
 
     def _generate_pwrite_payload_hex(
         self, motor_can_id: int, parameter_index: int, value: float
@@ -369,6 +394,17 @@ class Cybergear:
     # ------------------------------------------------------------------
 
     def _payload_to_frame(self, payload_hex: str) -> bytes:
+        payload = bytes.fromhex(payload_hex)
+        if len(payload) < 5:
+            raise ValueError("CAN payload must include a 4-byte identifier and DLC")
+        dlc = payload[4]
+        if dlc > 8:
+            raise ValueError(f"Invalid CAN DLC: {dlc}")
+        actual_data_length = len(payload) - 5
+        if actual_data_length != dlc:
+            raise ValueError(
+                f"CAN DLC/data mismatch: dlc={dlc}, data={actual_data_length}"
+            )
         return self._hex_command_to_bytes(self._build_at_command_hex(payload_hex))
 
     def build_identify_frame(self, motor_can_id: int) -> bytes:
@@ -388,6 +424,13 @@ class Cybergear:
     def build_set_can_id_frame(self, motor_can_id: int, target_can_id: int) -> bytes:
         return self._payload_to_frame(
             self._generate_set_canid_payload_hex(motor_can_id, target_can_id)
+        )
+
+    def build_parameter_read_frame(
+        self, motor_can_id: int, parameter_index: int
+    ) -> bytes:
+        return self._payload_to_frame(
+            self._generate_pread_payload_hex(motor_can_id, parameter_index)
         )
 
     def build_motion_target_frame(
@@ -538,6 +581,70 @@ class Cybergear:
                     f"Failed to set current limit for motor {motor['can_id']}"
                 )
 
+    def configure_and_enable_motors(self, config: dict[str, Any]) -> None:
+        """Configure each motor in the order required by the CyberGear manual.
+
+        Speed mode requires runmode -> enable -> limit_cur -> spd_ref. Runtime
+        targets are submitted later by the scheduler, so this method performs
+        the first three operations without reordering the current-limit write.
+        """
+        for command_type, motor_id, frame in self.build_configuration_frame_plan(
+            config
+        ):
+            if not self._submit_service(frame, motor_id, command_type):
+                raise TimeoutError(f"Failed startup command {command_type} for {motor_id}")
+            if command_type == "configure_motion":
+                self.current_motor_motion_type[motor_id] = MotionType.MOTION
+            elif command_type == "configure_speed":
+                self.current_motor_motion_type[motor_id] = MotionType.SPEED
+            elif command_type == "configure_position":
+                self.current_motor_motion_type[motor_id] = MotionType.POSITION
+
+    def build_configuration_frame_plan(
+        self, config: dict[str, Any]
+    ) -> tuple[tuple[str, int, bytes], ...]:
+        """Return the exact ordered startup frames without transmitting them."""
+        configured = {
+            int(motor["can_id"]): motor for motor in config["motors"].values()
+        }
+        plan: list[tuple[str, int, bytes]] = []
+        for motor_id in self.motor_ids:
+            motor = configured.get(motor_id)
+            if motor is None:
+                raise ValueError(f"Missing configuration for motor {motor_id}")
+
+            mode = str(motor["mode"])
+            if mode == "motion":
+                mode_frame = self._payload_to_frame(
+                    self._generate_pwrite_payload_hex(motor_id, INDEX_MODE, 0.0)
+                )
+                command_type = "configure_motion"
+            elif mode == "speed":
+                mode_frame = self._payload_to_frame(
+                    self._generate_speed_mode_payload_hex(motor_id, INDEX_MODE)
+                )
+                command_type = "configure_speed"
+            elif mode == "position":
+                mode_frame = self._payload_to_frame(
+                    self._generate_position_mode_payload_hex(motor_id, INDEX_MODE)
+                )
+                command_type = "configure_position"
+            else:
+                raise ValueError(f"Unsupported motor mode: {mode}")
+
+            plan.append((command_type, motor_id, mode_frame))
+            plan.append(("enable", motor_id, self.build_enable_frame(motor_id)))
+
+            current_limit = motor.get("current_limit_a")
+            if current_limit is not None:
+                limit_frame = self._payload_to_frame(
+                    self._generate_pwrite_payload_hex(
+                        motor_id, INDEX_CURLT, float(current_limit)
+                    )
+                )
+                plan.append(("set_current_limit", motor_id, limit_frame))
+        return tuple(plan)
+
     def enable_all_motors(self) -> None:
         for motor_id in self.motor_ids:
             if not self.enable_motor(motor_id):
@@ -610,27 +717,7 @@ class Cybergear:
         submission_ns = monotonic_ns()
         items: dict[int, TxItem] = {}
         for motor_id, command in commands.items():
-            if command.mode == "motion":
-                frame = self.build_motion_target_frame(
-                    motor_id,
-                    command.target_position_rad,
-                    command.target_velocity_rad_s,
-                    command.kp,
-                    command.kd,
-                )
-                command_type = "motion_target"
-            elif command.mode == "speed":
-                frame = self.build_speed_target_frame(
-                    motor_id, command.target_velocity_rad_s
-                )
-                command_type = "speed_target"
-            elif command.mode == "position":
-                frame = self.build_position_target_frame(
-                    motor_id, command.target_position_rad
-                )
-                command_type = "position_target"
-            else:
-                raise ValueError(f"Unsupported runtime mode: {command.mode}")
+            command_type, frame = self.build_control_frame(motor_id, command)
 
             items[motor_id] = TxItem.create(
                 frame=frame,
@@ -640,6 +727,37 @@ class Cybergear:
                 submission_time_ns=submission_ns,
             )
         return self._require_bus().submit_control_batch(items)
+
+    def build_control_frame(
+        self, motor_id: int, command: MotorCommand
+    ) -> tuple[str, bytes]:
+        """Encode one runtime command without submitting it to the bus."""
+        if command.mode == "motion":
+            return (
+                "motion_target",
+                self.build_motion_target_frame(
+                    motor_id,
+                    command.target_position_rad,
+                    command.target_velocity_rad_s,
+                    command.kp,
+                    command.kd,
+                ),
+            )
+        if command.mode == "speed":
+            return (
+                "speed_target",
+                self.build_speed_target_frame(
+                    motor_id, command.target_velocity_rad_s
+                ),
+            )
+        if command.mode == "position":
+            return (
+                "position_target",
+                self.build_position_target_frame(
+                    motor_id, command.target_position_rad
+                ),
+            )
+        raise ValueError(f"Unsupported runtime mode: {command.mode}")
 
     # ------------------------------------------------------------------
     # Asynchronous feedback and emergency handling

@@ -62,6 +62,29 @@ MOTOR_CONFIGS = {
 
 
 class CraneControlSchedulerTests(unittest.TestCase):
+    def test_first_command_snapshot_is_derived_without_transmission(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.csv"
+            write_trajectory(path)
+            clock = ManualClock()
+            controller = FakeController(clock)
+            scheduler = CraneControlScheduler(
+                controller,
+                path,
+                frequency_hz=10,
+                stop_event=threading.Event(),
+                motor_configs=MOTOR_CONFIGS,
+                clock_ns=clock.clock,
+                sleep_fn=clock.sleep,
+            )
+
+            commands = scheduler.commands_for_trajectory_index(0)
+
+        self.assertEqual(tuple(commands), (100, 101, 102))
+        self.assertEqual(commands[100].target_position_rad, 0.0)
+        self.assertEqual(commands[101].target_velocity_rad_s, 2.0)
+        self.assertEqual(controller.batches, [])
+
     def test_each_cycle_submits_one_synchronised_three_motor_batch(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trajectory.csv"

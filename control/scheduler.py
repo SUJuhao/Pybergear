@@ -83,6 +83,26 @@ class CraneControlScheduler:
             motor_id: [] for motor_id in self.motor_ids
         }
 
+    def commands_for_trajectory_index(self, trajectory_index: int) -> dict[int, MotorCommand]:
+        """Derive one command snapshot without reading feedback or transmitting."""
+        if not 0 <= trajectory_index < len(self.times):
+            raise IndexError("trajectory_index is outside the loaded trajectory")
+        commands: dict[int, MotorCommand] = {}
+        for motor_id in self.motor_ids:
+            config = self.motor_configs[motor_id]
+            commands[motor_id] = MotorCommand(
+                mode=str(config["mode"]),
+                target_position_rad=float(
+                    self.positions[motor_id][trajectory_index] * self.direction
+                ),
+                target_velocity_rad_s=float(
+                    self.velocities[motor_id][trajectory_index] * self.direction
+                ),
+                kp=float(config.get("kp", 0.0)),
+                kd=float(config.get("kd", 0.0)),
+            )
+        return commands
+
     def run(self) -> None:
         start_ns = self._clock_ns()
         next_deadline_ns = start_ns
@@ -108,23 +128,10 @@ class CraneControlScheduler:
                 min(np.searchsorted(self.times, sample_time, side="left"), len(self.times) - 1)
             )
 
-            commands: dict[int, MotorCommand] = {}
+            commands = self.commands_for_trajectory_index(trajectory_index)
             cached_states = {}
             feedback_ages = {}
             for motor_id in self.motor_ids:
-                config = self.motor_configs[motor_id]
-                commands[motor_id] = MotorCommand(
-                    mode=str(config["mode"]),
-                    target_position_rad=float(
-                        self.positions[motor_id][trajectory_index] * self.direction
-                    ),
-                    target_velocity_rad_s=float(
-                        self.velocities[motor_id][trajectory_index] * self.direction
-                    ),
-                    kp=float(config.get("kp", 0.0)),
-                    kd=float(config.get("kd", 0.0)),
-                )
-
                 state = self.controller.bus.get_state(motor_id)
                 cached_states[motor_id] = state
                 age = self.controller.bus.get_state_age_seconds(motor_id)
