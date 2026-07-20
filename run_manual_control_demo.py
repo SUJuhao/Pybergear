@@ -1,4 +1,4 @@
-"""Launch the simulation-only manual control interface."""
+"""Launch the gated simulation or hardware manual-control interface."""
 
 from manual_control_demo.app import main
 

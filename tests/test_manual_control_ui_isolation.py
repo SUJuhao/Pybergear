@@ -2,25 +2,17 @@ import unittest
 from pathlib import Path
 
 
-class ManualControlUIIsolationTests(unittest.TestCase):
-    def test_demo_ui_has_no_hardware_control_imports(self):
+class ManualControlUIHardwareGateTests(unittest.TestCase):
+    def test_hardware_mode_requires_explicit_cli_flag(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / "manual_control_demo" / "app.py").read_text(
             encoding="utf-8"
         )
-        forbidden = (
-            "from Cybergear",
-            "import Cybergear",
-            "communication.bus_manager",
-            "serial.write",
-            "queue_speed_target",
-            "queue_control_batch",
-        )
-        for token in forbidden:
-            with self.subTest(token=token):
-                self.assertNotIn(token, source)
+        self.assertIn('"--hardware"', source)
+        self.assertIn("ManualHardwareBridge", source)
+        self.assertIn("Connect hardware before arming control", source)
 
-    def test_launcher_only_imports_demo_package(self):
+    def test_launcher_delegates_to_manual_control_package(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / "run_manual_control_demo.py").read_text(
             encoding="utf-8"

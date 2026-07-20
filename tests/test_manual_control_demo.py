@@ -6,20 +6,28 @@ from manual_control_demo.models import ControlState, create_default_model
 class ManualControlDemoModelTests(unittest.TestCase):
     def test_each_axis_uses_specified_motor_id_and_physical_unit(self):
         model = create_default_model()
-        self.assertEqual(model.axes["slewing"].config.motor_id, 1)
+        self.assertEqual(model.axes["slewing"].config.motor_id, 100)
         self.assertEqual(model.axes["slewing"].config.unit, "rad/s")
-        self.assertEqual(model.axes["trolleying"].config.motor_id, 2)
+        self.assertEqual(model.axes["trolleying"].config.motor_id, 101)
         self.assertEqual(model.axes["trolleying"].config.unit, "m/s")
-        self.assertEqual(model.axes["hoisting"].config.motor_id, 3)
+        self.assertEqual(model.axes["hoisting"].config.motor_id, 102)
         self.assertEqual(model.axes["hoisting"].config.unit, "m/s")
 
     def test_gear_mapping_uses_slow_magnitude_and_double_fast_speed(self):
         config = create_default_model().axes["slewing"].config
-        self.assertAlmostEqual(config.speed_for_gear(-2), -0.40)
-        self.assertAlmostEqual(config.speed_for_gear(-1), -0.20)
+        self.assertAlmostEqual(config.speed_for_gear(-2), -0.04)
+        self.assertAlmostEqual(config.speed_for_gear(-1), -0.02)
         self.assertAlmostEqual(config.speed_for_gear(0), 0.0)
-        self.assertAlmostEqual(config.speed_for_gear(1), 0.20)
-        self.assertAlmostEqual(config.speed_for_gear(2), 0.40)
+        self.assertAlmostEqual(config.speed_for_gear(1), 0.02)
+        self.assertAlmostEqual(config.speed_for_gear(2), 0.04)
+
+    def test_speed_ranges_reach_motor_protocol_limit_in_fast_gear(self):
+        model = create_default_model()
+        ratios = {"slewing": 0.1333, "trolleying": -0.01615, "hoisting": 0.0035}
+        for axis_name, axis in model.axes.items():
+            fast_joint_speed = axis.config.maximum_default_speed * axis.config.fast_ratio
+            motor_speed = abs(fast_joint_speed / ratios[axis_name])
+            self.assertAlmostEqual(motor_speed, 30.0, places=6)
 
     def test_gear_inputs_are_ignored_while_disarmed(self):
         model = create_default_model()
@@ -29,14 +37,14 @@ class ManualControlDemoModelTests(unittest.TestCase):
     def test_speed_settings_apply_only_while_disarmed(self):
         model = create_default_model()
         model.apply_speed_settings(
-            {"slewing": 0.25, "trolleying": 0.14, "hoisting": 0.09}
+            {"slewing": 0.025, "trolleying": 0.006, "hoisting": 0.003}
         )
-        self.assertAlmostEqual(model.axes["slewing"].config.default_speed, 0.25)
+        self.assertAlmostEqual(model.axes["slewing"].config.default_speed, 0.025)
 
         model.arm()
         with self.assertRaises(RuntimeError):
             model.apply_speed_settings(
-                {"slewing": 0.30, "trolleying": 0.16, "hoisting": 0.10}
+                {"slewing": 0.030, "trolleying": 0.007, "hoisting": 0.004}
             )
 
     def test_invalid_speed_setting_is_rejected_atomically(self):
@@ -44,7 +52,7 @@ class ManualControlDemoModelTests(unittest.TestCase):
         original = model.axes["slewing"].config.default_speed
         with self.assertRaises(ValueError):
             model.apply_speed_settings(
-                {"slewing": 0.90, "trolleying": 0.14, "hoisting": 0.09}
+                {"slewing": 2.10, "trolleying": 0.006, "hoisting": 0.003}
             )
         self.assertEqual(model.axes["slewing"].config.default_speed, original)
 

@@ -51,7 +51,7 @@ class CybergearControllerTests(unittest.TestCase):
         cases = {
             "identify": (
                 controller.build_identify_frame(100),
-                "41 54 00 07 eb 24 08 00 00 00 00 00 00 00 00 0d 0a",
+                "41 54 00 07 eb 24 01 00 0d 0a",
             ),
             "enable": (
                 controller.build_enable_frame(100),
@@ -77,6 +77,13 @@ class CybergearControllerTests(unittest.TestCase):
         for name, (actual, expected) in cases.items():
             with self.subTest(name=name):
                 self.assert_frame_hex(actual, expected)
+
+    def test_identify_uses_hardware_verified_dlc_one_payload(self):
+        controller = Cybergear()
+        frame = controller.build_identify_frame(101)
+        self.assert_frame_hex(frame, "41 54 00 07 eb 2c 01 00 0d 0a")
+        self.assertEqual(frame[6], 1)
+        self.assertEqual(frame[7:8], b"\x00")
 
     def test_runtime_parameter_frames_match_golden_vectors(self):
         controller = Cybergear()

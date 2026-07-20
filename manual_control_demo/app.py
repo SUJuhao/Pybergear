@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import math
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -22,7 +23,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from config_loader import load_config
 from manual_control_demo.models import ControlState, DemoControlModel, create_default_model
+from manual_control_demo.hardware import HardwareState, ManualHardwareBridge
 
 
 CYAN = QColor("#39c7f4")
@@ -114,7 +117,7 @@ class PositionTrack(QWidget):
 
 
 class AxisChannelPanel(QFrame):
-    def __init__(self, axis_name: str, axis, on_gear) -> None:
+    def __init__(self, axis_name: str, axis, on_gear, hardware_mode: bool) -> None:
         super().__init__()
         self.axis_name = axis_name
         self.axis = axis
@@ -134,7 +137,9 @@ class AxisChannelPanel(QFrame):
         title_row.addWidget(title)
         title_row.addStretch()
         title_row.addWidget(TagLabel("MANUAL BC"))
-        title_row.addWidget(TagLabel("SIMULATED RESPONSE", "neutral"))
+        title_row.addWidget(
+            TagLabel("CAN FEEDBACK" if hardware_mode else "SIMULATED RESPONSE", "neutral")
+        )
         layout.addLayout(title_row)
 
         direction = QLabel(f"DIRECTION CONVENTION: {AXIS_UI[axis_name]['direction']}")
@@ -166,7 +171,7 @@ class AxisChannelPanel(QFrame):
             axis.config.minimum_default_speed,
             axis.config.maximum_default_speed,
         )
-        self.speed_input.setDecimals(3)
+        self.speed_input.setDecimals(4)
         self.speed_input.setSingleStep(0.01)
         self.speed_input.setValue(axis.config.default_speed)
         self.speed_input.setSuffix(f" {axis.config.unit}")
@@ -189,7 +194,12 @@ class AxisChannelPanel(QFrame):
         self.reference_value = self._value_label()
         values.addWidget(self.reference_value, 1, 3)
 
-        self._add_label(values, 0, 4, "MEASURED · SIM")
+        self._add_label(
+            values,
+            0,
+            4,
+            "MEASURED · CAN" if hardware_mode else "MEASURED · SIM",
+        )
         self.measured_value = self._value_label()
         values.addWidget(self.measured_value, 1, 4)
 
@@ -207,7 +217,11 @@ class AxisChannelPanel(QFrame):
         layout.addWidget(self.track)
 
         position_row = QHBoxLayout()
-        position_name = QLabel("CURRENT POSITION · SIMULATED")
+        position_name = QLabel(
+            "CURRENT POSITION · CAN"
+            if hardware_mode
+            else "CURRENT POSITION · SIMULATED"
+        )
         position_name.setProperty("class", "metricLabel")
         self.position_value = QLabel("—")
         self.position_value.setProperty("class", "positionValue")
@@ -240,6 +254,10 @@ class AxisChannelPanel(QFrame):
     def set_editable(self, editable: bool) -> None:
         self.speed_input.setEnabled(editable)
 
+    def set_axis_available(self, available: bool) -> None:
+        for button in self._gear_buttons.values():
+            button.setEnabled(available)
+
     def proposed_speed(self) -> float:
         return float(self.speed_input.value())
 
@@ -269,11 +287,22 @@ class AxisChannelPanel(QFrame):
 
 class ManualControlWindow(QMainWindow):
     UPDATE_INTERVAL_MS = 10
+    FEEDBACK_TIMEOUT_S = 0.30
+    FEEDBACK_STARTUP_GRACE_S = 0.75
 
-    def __init__(self, model: DemoControlModel | None = None) -> None:
+    def __init__(
+        self,
+        model: DemoControlModel | None = None,
+        hardware: ManualHardwareBridge | None = None,
+    ) -> None:
         super().__init__()
         self.model = model or create_default_model()
-        self.setWindowTitle("Tower Crane Manual Control — Simulation Only")
+        self.hardware = hardware
+        self.setWindowTitle(
+            "Tower Crane Manual Control — Hardware"
+            if hardware is not None
+            else "Tower Crane Manual Control — Simulation Only"
+        )
         self.resize(1180, 930)
         self.setMinimumSize(760, 680)
         self._last_tick = time.monotonic()
@@ -281,6 +310,11 @@ class ManualControlWindow(QMainWindow):
         self._last_state = self.model.state
         self._wide_layout: bool | None = None
         self._shortcuts: list[QShortcut] = []
+        self._connect_thread: threading.Thread | None = None
+        self._armed_at: float | None = None
+        self._hardware_state = (
+            hardware.state if hardware is not None else HardwareState.DISCONNECTED
+        )
 
         self._build_ui()
         self._install_shortcuts()
@@ -314,7 +348,12 @@ class ManualControlWindow(QMainWindow):
 
         self.control_panels: dict[str, AxisChannelPanel] = {}
         for name, axis in self.model.axes.items():
-            panel = AxisChannelPanel(name, axis, self._set_gear)
+            panel = AxisChannelPanel(
+                name,
+                axis,
+                self._set_gear,
+                hardware_mode=self.hardware is not None,
+            )
             self.control_panels[name] = panel
             channels.addWidget(panel)
         channels.addStretch()
@@ -341,7 +380,11 @@ class ManualControlWindow(QMainWindow):
         title_layout.setSpacing(1)
         self.page_title = QLabel("TOWER CRANE MANUAL CONTROL")
         self.page_title.setProperty("class", "pageTitle")
-        subtitle = QLabel("SIMULATION-ONLY OPERATOR INPUT DEMONSTRATOR")
+        subtitle = QLabel(
+            "LIVE CYBERGEAR MANUAL CONTROL"
+            if self.hardware is not None
+            else "SIMULATION-ONLY OPERATOR INPUT DEMONSTRATOR"
+        )
         subtitle.setProperty("class", "pageSubtitle")
         title_layout.addWidget(self.page_title)
         title_layout.addWidget(subtitle)
@@ -364,14 +407,24 @@ class ManualControlWindow(QMainWindow):
         action_layout = QHBoxLayout(self.header_actions)
         action_layout.setContentsMargins(0, 0, 0, 0)
         action_layout.setSpacing(7)
-        arm = QPushButton("ENTER  ARM")
-        arm.setProperty("class", "primaryAction")
-        arm.clicked.connect(self._arm)
+        if self.hardware is not None:
+            self.connect_button = QPushButton(f"CONNECT  {self.hardware.port}")
+            self.connect_button.setProperty("class", "primaryAction")
+            self.connect_button.clicked.connect(self._connect_hardware)
+            action_layout.addWidget(self.connect_button)
+        self.arm_button = QPushButton("ENTER  ARM")
+        self.arm_button.setProperty("class", "primaryAction")
+        self.arm_button.clicked.connect(self._arm)
         stop = QPushButton("SPACE  SOFT STOP")
         stop.setProperty("class", "stopAction")
         stop.clicked.connect(self._soft_stop)
-        action_layout.addWidget(arm)
+        action_layout.addWidget(self.arm_button)
         action_layout.addWidget(stop)
+        if self.hardware is not None:
+            emergency = QPushButton("EMERGENCY STOP")
+            emergency.setProperty("class", "emergencyAction")
+            emergency.clicked.connect(self._emergency_stop)
+            action_layout.addWidget(emergency)
         self._reflow_header(True)
         return self.header
 
@@ -393,7 +446,11 @@ class ManualControlWindow(QMainWindow):
         instructions.setProperty("class", "footerInstruction")
         layout.addWidget(instructions, 1)
 
-        unavailable = QLabel("PHYSICAL E-STOP: UNAVAILABLE IN DEMO")
+        unavailable = QLabel(
+            "SOFTWARE E-STOP ENABLED"
+            if self.hardware is not None
+            else "PHYSICAL E-STOP: UNAVAILABLE IN DEMO"
+        )
         unavailable.setProperty("class", "unavailableValue")
         layout.addWidget(unavailable)
         return footer
@@ -421,16 +478,77 @@ class ManualControlWindow(QMainWindow):
         self._shortcuts.append(stop)
 
     def _set_gear(self, axis_name: str, gear: int) -> None:
+        if self.hardware is not None and axis_name not in self.hardware.available_axes():
+            self.model.last_status = f"{axis_name.title()} motor is not available."
+            self._refresh_display()
+            return
         self.model.set_gear(axis_name, gear)
         self._refresh_display()
 
+    def _connect_hardware(self) -> None:
+        if self.hardware is None:
+            return
+        if self.hardware.state is HardwareState.FAULT:
+            self.hardware.close()
+        if self.hardware.state is not HardwareState.DISCONNECTED:
+            self.model.last_status = (
+                f"Hardware is already {self.hardware.state.value.lower()}."
+            )
+            self._refresh_display()
+            return
+
+        self.model.last_status = f"Connecting to {self.hardware.port}..."
+        self._refresh_display()
+
+        def connect_worker() -> None:
+            try:
+                self.hardware.connect()
+            except Exception:
+                pass
+
+        self._connect_thread = threading.Thread(
+            target=connect_worker,
+            name="Manual-Control-Connect",
+            daemon=True,
+        )
+        self._connect_thread.start()
+
     def _arm(self) -> None:
+        if self.hardware is not None:
+            if self.hardware.state is not HardwareState.CONNECTED:
+                self.model.last_status = "Connect hardware before arming control."
+                self._refresh_display()
+                return
+            try:
+                self.hardware.arm()
+            except Exception as exc:
+                self.model.force_disarmed(f"Hardware arm failed: {exc}")
+                self._apply_state_availability()
+                self._refresh_display()
+                return
+            self._armed_at = time.monotonic()
         self.model.arm()
+        if self.hardware is not None:
+            limits = ", ".join(
+                f"{axis} {self.hardware.current_limit_for_axis(axis):g} A"
+                for axis in sorted(self.hardware.available_axes())
+            )
+            self.model.last_status = (
+                f"Hardware armed ({limits}). Manual speed references are live."
+            )
         self._apply_state_availability()
         self._refresh_display()
 
     def _soft_stop(self) -> None:
         self.model.request_soft_stop()
+        self._apply_state_availability()
+        self._refresh_display()
+
+    def _emergency_stop(self) -> None:
+        if self.hardware is not None:
+            self.hardware.emergency_stop("Operator emergency stop")
+        self.model.force_disarmed("Emergency stop latched. Reconnect to resume.")
+        self._armed_at = None
         self._apply_state_availability()
         self._refresh_display()
 
@@ -449,7 +567,42 @@ class ManualControlWindow(QMainWindow):
         now = time.monotonic()
         dt = min(0.05, max(0.0, now - self._last_tick))
         self._last_tick = now
-        self.model.update(dt)
+        hardware_mode = self.hardware is not None
+        self.model.update(dt, simulate_feedback=not hardware_mode)
+
+        if self.hardware is not None:
+            self._handle_hardware_state_change()
+            if self.hardware.is_armed:
+                references = {
+                    name: axis.reference_speed
+                    for name, axis in self.model.axes.items()
+                }
+                if not self.hardware.publish_joint_speeds(references):
+                    self._emergency_stop()
+                    return
+                self._apply_hardware_feedback()
+                if self._feedback_is_stale(now):
+                    self.hardware.emergency_stop("Motor feedback timeout")
+                    self.model.force_disarmed(
+                        "Feedback timeout: emergency stop latched."
+                    )
+                    self._armed_at = None
+            if (
+                self.model.state is ControlState.SOFT_STOPPING
+                and all(
+                    abs(axis.reference_speed) < 0.0005
+                    for axis in self.model.axes.values()
+                )
+            ):
+                if self.hardware.disarm():
+                    status = "Soft stop complete. Motors disabled."
+                else:
+                    status = (
+                        "Disable failed: emergency stop latched. Reconnect to resume."
+                    )
+                self.model.force_disarmed(status)
+                self._armed_at = None
+
         self._render_counter += 1
         if self.model.state is not self._last_state:
             self._last_state = self.model.state
@@ -459,12 +612,53 @@ class ManualControlWindow(QMainWindow):
 
     def _apply_state_availability(self) -> None:
         editable = self.model.state is ControlState.DISARMED
-        for panel in self.control_panels.values():
+        available_axes = (
+            self.hardware.available_axes()
+            if self.hardware is not None
+            else frozenset(self.control_panels)
+        )
+        for name, panel in self.control_panels.items():
             panel.set_editable(editable)
+            panel.set_axis_available(name in available_axes)
         self.apply_button.setEnabled(editable)
+        self.arm_button.setEnabled(
+            self.hardware is None
+            or self.hardware.state is HardwareState.CONNECTED
+        )
+        if hasattr(self, "connect_button"):
+            self.connect_button.setEnabled(
+                self.hardware is not None
+                and self.hardware.state
+                in {HardwareState.DISCONNECTED, HardwareState.FAULT}
+            )
 
     def _refresh_display(self) -> None:
         state = self.model.state
+        if self.hardware is not None:
+            hardware_state = self.hardware.state
+            if hardware_state in {HardwareState.CONNECTED, HardwareState.ARMED}:
+                self.hardware_chip.setText("HARDWARE CONNECTED")
+                hardware_tone = "green"
+            elif hardware_state is HardwareState.CONNECTING:
+                self.hardware_chip.setText("HARDWARE CONNECTING")
+                hardware_tone = "yellow"
+            elif hardware_state is HardwareState.FAULT:
+                self.hardware_chip.setText("HARDWARE FAULT")
+                hardware_tone = "orange"
+            else:
+                self.hardware_chip.setText("HARDWARE DISCONNECTED")
+                hardware_tone = "neutral"
+            self.hardware_chip.setProperty("tone", hardware_tone)
+            self.hardware_chip.style().unpolish(self.hardware_chip)
+            self.hardware_chip.style().polish(self.hardware_chip)
+            self.output_chip.setText(
+                "OUTPUT LIVE" if hardware_state is HardwareState.ARMED else "OUTPUT BLOCKED"
+            )
+            self.output_chip.setProperty(
+                "tone", "green" if hardware_state is HardwareState.ARMED else "neutral"
+            )
+            self.output_chip.style().unpolish(self.output_chip)
+            self.output_chip.style().polish(self.output_chip)
         self.state_chip.setText(f"CONTROL {state.value}")
         tone = (
             "green"
@@ -481,6 +675,51 @@ class ManualControlWindow(QMainWindow):
             panel = self.control_panels[name]
             panel.update_gear(axis.gear, state is ControlState.ARMED)
             panel.update_values()
+
+    def _handle_hardware_state_change(self) -> None:
+        if self.hardware is None or self.hardware.state is self._hardware_state:
+            return
+        self._hardware_state = self.hardware.state
+        if self._hardware_state is HardwareState.CONNECTED:
+            motors = sorted(
+                self.hardware.axis_motor_ids[axis]
+                for axis in self.hardware.available_axes()
+            )
+            self.model.last_status = (
+                f"Connected to {self.hardware.port}; discovered motors {motors}. "
+                "Press Enter to arm."
+            )
+        elif self._hardware_state is HardwareState.FAULT:
+            self.model.force_disarmed(
+                f"Hardware fault: {self.hardware.last_error}"
+            )
+        self._apply_state_availability()
+
+    def _apply_hardware_feedback(self) -> None:
+        if self.hardware is None:
+            return
+        for axis_name, state in self.hardware.feedback().items():
+            axis = self.model.axes[axis_name]
+            ratio = self.hardware.gear_ratios[axis_name]
+            axis.position = state.angle_rad * ratio
+            axis.measured_speed = state.speed_rad_s * ratio
+
+    def _feedback_is_stale(self, now: float) -> bool:
+        if self.hardware is None or self._armed_at is None:
+            return False
+        if now - self._armed_at < self.FEEDBACK_STARTUP_GRACE_S:
+            return False
+        for axis in self.hardware.available_axes():
+            age = self.hardware.feedback_age_seconds(axis)
+            if age is None or age > self.FEEDBACK_TIMEOUT_S:
+                return True
+        return False
+
+    def closeEvent(self, event) -> None:
+        self.timer.stop()
+        if self.hardware is not None:
+            self.hardware.close()
+        super().closeEvent(event)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -603,6 +842,7 @@ QPushButton[class="gearButton"][activeGear="true"] {
 }
 QPushButton[class="primaryAction"] { border-color: #237795; color: #8de3fa; }
 QPushButton[class="stopAction"] { border-color: #8c6b2e; color: #e5bd50; }
+QPushButton[class="emergencyAction"] { border-color: #a43f46; color: #ff7b83; font-weight: 700; }
 QPushButton[class="applyAction"] { border-color: #237795; color: #8de3fa; font-weight: 700; }
 QPushButton[class="applyAction"]:disabled { color: #455a66; border-color: #1b303c; }
 QDoubleSpinBox {
@@ -623,11 +863,30 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Launch the simulation-only tower crane manual control page."
+        description="Launch the tower crane manual control page."
     )
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--width", type=int, default=1180)
     parser.add_argument("--height", type=int, default=930)
+    parser.add_argument(
+        "--hardware",
+        action="store_true",
+        help="Expose explicitly gated CyberGear hardware controls",
+    )
+    parser.add_argument("--config", default="config.json")
+    parser.add_argument("--port", help="Override the serial port from config")
+    parser.add_argument(
+        "--current-limit-a",
+        type=float,
+        default=3.0,
+        help="Manual-control current limit applied to each armed motor",
+    )
+    parser.add_argument(
+        "--hoist-current-limit-a",
+        type=float,
+        default=9.0,
+        help="Hoist-specific current limit (overrides --current-limit-a)",
+    )
     return parser.parse_args(argv)
 
 
@@ -636,7 +895,29 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE_SHEET)
-    window = ManualControlWindow()
+    hardware = None
+    if args.hardware:
+        config = load_config(args.config)
+        ratios = config["joint_euclidean"]["gear_ratio"]
+        hardware = ManualHardwareBridge(
+            port=args.port or str(config["serial"]["port"]),
+            baud_rate=int(config["serial"]["baud_rate"]),
+            axis_motor_ids={
+                "slewing": int(config["motors"]["rotation"]["can_id"]),
+                "trolleying": int(config["motors"]["trolley"]["can_id"]),
+                "hoisting": int(config["motors"]["lifting"]["can_id"]),
+            },
+            gear_ratios={
+                "slewing": float(ratios[0]),
+                "trolleying": float(ratios[1]),
+                "hoisting": float(ratios[2]),
+            },
+            current_limit_a=args.current_limit_a,
+            axis_current_limits_a={
+                "hoisting": args.hoist_current_limit_a,
+            },
+        )
+    window = ManualControlWindow(hardware=hardware)
     window.resize(max(760, args.width), max(680, args.height))
     window.show()
 

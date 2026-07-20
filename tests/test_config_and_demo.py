@@ -64,7 +64,9 @@ class RuntimeConfigurationTests(unittest.TestCase):
         self.assertEqual(frames[0][0], "adapter_enter_at_mode")
         discoveries = [entry for entry in frames if entry[0] == "discover"]
         self.assertEqual(len(discoveries), 128)
-        self.assertTrue(all(len(frame) == 17 for _, _, frame in discoveries))
+        # DLC=1 identify frames are 2-byte header + 4-byte ID + DLC + one
+        # payload byte + CRLF. A 17-byte frame here is the silent DLC=8 bug.
+        self.assertTrue(all(len(frame) == 10 for _, _, frame in discoveries))
         first_cycle = [entry for entry in frames if entry[0].startswith("first_cycle_")]
         self.assertEqual([motor_id for _, motor_id, _ in first_cycle], [100, 101, 102])
 

@@ -26,9 +26,25 @@ feedback, TX/RX errors, unsafe tracking, or failed emergency disable.
 
 3. Review the adapter `41 54 ... 0D 0A` envelope, motor IDs, communication
    types, parameter indexes, current limits, and the first trajectory cycle.
-4. Confirm the selected trajectory begins close enough to the constrained
+4. Verify every discovery entry uses the hardware-validated identify shape:
+
+   ```text
+   AT | packed extended identifier | DLC=01 | data=00 | CRLF
+   ```
+
+   For motor 101, the complete expected vector is:
+
+   ```text
+   41 54 00 07 EB 2C 01 00 0D 0A
+   ```
+
+   Treat `DLC=08 00 00 00 00 00 00 00 00` as a failed preflight even though
+   its DLC matches its payload length. The adapter transmits that padded form,
+   but verified CyberGear hardware does not answer it, so discovery falsely
+   reports an empty bus.
+5. Confirm the selected trajectory begins close enough to the constrained
    motor's known position that enabling control cannot create an abrupt move.
-5. Retain `frame_dump.txt` with the commit and configuration used for the run.
+6. Retain `frame_dump.txt` with the commit and configuration used for the run.
 
 ## Gate 1: one motor at 10 Hz
 
@@ -110,6 +126,30 @@ During low-speed, constrained motion:
 4. Confirm disable frames pre-empt pending traffic.
 5. Confirm the emergency queue drains before shutdown.
 6. Confirm motion cannot resume without an explicit reset/restart.
+
+## Manual portal acceptance
+
+Run these checks only after the applicable frequency and motor-count gates
+have passed. Use the procedure in
+[`MANUAL_CONTROL_PORTAL.md`](MANUAL_CONTROL_PORTAL.md).
+
+1. Start the server and confirm the page and `GET /api/health` are available
+   while the serial adapter remains unopened and output is blocked.
+2. Select **Connect COM5** and confirm IDs 100, 101, and 102 are discovered
+   without any motor being enabled.
+3. While disarmed, edit all three slow-speed values. Confirm live feedback
+   updates do not replace the typed values, then apply them once.
+4. Confirm the displayed slow and derived fast values match the accepted API
+   state and remain inside the documented per-axis limits.
+5. Arm only under the same unloaded and mechanically constrained conditions as
+   the staged gates. Exercise one command bar at a time at an approved speed.
+6. Confirm **Soft stop** ramps to zero before disable and **Emergency stop**
+   prioritizes immediate disable.
+7. Confirm stale feedback or a simulated communication interruption faults the
+   runtime, blocks new gear commands, and disables output.
+8. Record the browser version, launch command, applied speed settings,
+   discovered IDs, current limits, and operator observations with the other
+   gate evidence.
 
 ## Evidence to retain
 

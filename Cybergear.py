@@ -146,6 +146,7 @@ class Cybergear:
         self,
         response_timeout_s: float = 1.0,
     ) -> tuple[int, ...]:
+        """Discover motors using the hardware-required DLC=1 identify request."""
         if not self._at_mode_entered:
             raise RuntimeError("enter_at_mode() must complete before discovery")
 
@@ -294,7 +295,11 @@ class Cybergear:
         can_id = self._generate_can_id_and_comm_hex(
             CMD_IDENTIFY, motor_can_id, target_can_id=0
         )
-        return f"{can_id} 08 00 00 00 00 00 00 00 00"
+        # HARDWARE VERIFIED: communication type 0 must be DLC=1 with payload
+        # 0x00. Do not pad this request to DLC=8. The padded form passes generic
+        # CAN validation and is transmitted by the adapter, but the motor stays
+        # silent, making a healthy bus look disconnected.
+        return f"{can_id} 01 00"
 
     def _generate_enable_payload_hex(self, motor_can_id: int) -> str:
         can_id = self._generate_can_id_and_comm_hex(
@@ -792,6 +797,9 @@ class Cybergear:
 
     def get_state(self, motor_can_id: int) -> MotorState | None:
         return self._require_bus().get_state(motor_can_id)
+
+    def get_state_age_seconds(self, motor_can_id: int) -> float | None:
+        return self._require_bus().get_state_age_seconds(motor_can_id)
 
     def emergency_stop_all(self) -> None:
         self._require_bus().emergency_stop(

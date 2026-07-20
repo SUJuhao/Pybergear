@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pybergear Manual Control</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="identity">
+      <div class="brand-mark" aria-hidden="true">TC</div>
+      <div>
+        <h1>TOWER CRANE MOTOR CONTROL</h1>
+        <p>Pybergear | Live CAN Motion Interface</p>
+      </div>
+    </div>
+    <div class="status-strip" aria-live="polite">
+      <span id="hardware-status" class="status neutral">DISCONNECTED</span>
+      <span id="output-status" class="status neutral">OUTPUT BLOCKED</span>
+      <span id="control-status" class="status warning">DISARMED</span>
+      <span id="socket-status" class="status neutral">TWIN OFFLINE</span>
+      <span class="rate">100 Hz</span>
+    </div>
+    <div class="primary-actions">
+      <button id="connect-button" class="action cyan">Connect COM5</button>
+      <button id="arm-button" class="action green" disabled>Arm</button>
+      <button id="soft-stop-button" class="action amber">Soft stop</button>
+      <button id="emergency-button" class="action red">Emergency stop</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="metric-strip" aria-label="Crane motion summary">
+      <article class="metric accent-cyan"><span>Slewing position</span><strong id="metric-slew">--</strong><small>Visual transform</small></article>
+      <article class="metric accent-cyan"><span>Trolley radius</span><strong id="metric-trolley">--</strong><small>From mast center</small></article>
+      <article class="metric accent-green"><span>Hoisting height</span><strong id="metric-hoist">--</strong><small>Encoder position</small></article>
+      <article class="metric accent-amber"><span>Command state</span><strong id="metric-command">DISARMED</strong><small>Hardware output gate</small></article>
+      <article class="metric accent-violet"><span>Feedback age</span><strong id="metric-feedback">--</strong><small>Newest CAN sample</small></article>
+      <article class="metric accent-green"><span>Motors online</span><strong id="metric-motors">0 / 3</strong><small>Discovery response</small></article>
+    </section>
+
+    <section class="overview-band">
+      <aside class="telemetry-table state-panel">
+        <div class="panel-title">CURRENT STATE</div>
+        <dl>
+          <div><dt>Source</dt><dd id="source-value">USB-CAN</dd></div>
+          <div><dt>Adapter</dt><dd id="adapter-value">COM5</dd></div>
+          <div><dt>Motors</dt><dd id="discovered-value">None</dd></div>
+          <div><dt>Feedback</dt><dd id="feedback-value">--</dd></div>
+          <div><dt>Base limit</dt><dd>3 A</dd></div>
+          <div><dt>Hoist limit</dt><dd>9 A</dd></div>
+        </dl>
+      </aside>
+
+      <aside class="safety-panel">
+        <div class="panel-title">MOTION SAFETY</div>
+        <div class="safety-state"><span>Output</span><strong id="safety-output">BLOCKED</strong></div>
+        <p>Motion commands require a connected adapter, discovered motors, and explicit arming.</p>
+        <dl>
+          <div><dt>Control</dt><dd id="safety-control">DISARMED</dd></div>
+          <div><dt>Endpoint</dt><dd>127.0.0.1:8125</dd></div>
+          <div><dt>Identify DLC</dt><dd>1 byte</dd></div>
+        </dl>
+      </aside>
+    </section>
+
+    <section class="axis-table" aria-label="Manual axis controls">
+      <div class="axis-header">
+        <span>Axis</span><span>Command</span><span>Speed setting</span><span>Live values</span>
+      </div>
+
+      <article class="axis-row" data-axis="slewing">
+        <div class="axis-identity">
+          <span class="axis-code">M100</span>
+          <h2>Slewing</h2>
+          <span class="availability">Unavailable</span>
+        </div>
+        <div class="gear-control" role="group" aria-label="Slewing gear">
+          <button data-gear="-2" title="Fast counter-clockwise">Q<br><small>FAST CCW</small></button>
+          <button data-gear="-1" title="Slow counter-clockwise">W<br><small>SLOW CCW</small></button>
+          <button data-gear="0" title="Stop slewing">E<br><small>STOP</small></button>
+          <button data-gear="1" title="Slow clockwise">R<br><small>SLOW CW</small></button>
+          <button data-gear="2" title="Fast clockwise">T<br><small>FAST CW</small></button>
+        </div>
+        <div class="speed-setting">
+          <label>Slow speed <input type="number" step="0.0001" data-speed-input></label>
+          <span class="fast-derived">Fast: <strong data-fast-speed>--</strong></span>
+        </div>
+        <div class="live-grid">
+          <span>Reference<strong data-reference>--</strong></span>
+          <span>Measured<strong data-measured>--</strong></span>
+          <span>Position<strong data-position>--</strong></span>
+          <span>Limit<strong data-current>--</strong></span>
+        </div>
+      </article>
+
+      <article class="axis-row" data-axis="trolleying">
+        <div class="axis-identity">
+          <span class="axis-code">M101</span>
+          <h2>Trolley</h2>
+          <span class="availability">Unavailable</span>
+        </div>
+        <div class="gear-control" role="group" aria-label="Trolley gear">
+          <button data-gear="-2" title="Fast inward">A<br><small>FAST IN</small></button>
+          <button data-gear="-1" title="Slow inward">S<br><small>SLOW IN</small></button>
+          <button data-gear="0" title="Stop trolley">D<br><small>STOP</small></button>
+          <button data-gear="1" title="Slow outward">F<br><small>SLOW OUT</small></button>
+          <button data-gear="2" title="Fast outward">G<br><small>FAST OUT</small></button>
+        </div>
+        <div class="speed-setting">
+          <label>Slow speed <input type="number" step="0.0001" data-speed-input></label>
+          <span class="fast-derived">Fast: <strong data-fast-speed>--</strong></span>
+        </div>
+        <div class="live-grid">
+          <span>Reference<strong data-reference>--</strong></span>
+          <span>Measured<strong data-measured>--</strong></span>
+          <span>Position<strong data-position>--</strong></span>
+          <span>Limit<strong data-current>--</strong></span>
+        </div>
+      </article>
+
+      <article class="axis-row" data-axis="hoisting">
+        <div class="axis-identity">
+          <span class="axis-code">M102</span>
+          <h2>Hoist</h2>
+          <span class="availability">Unavailable</span>
+        </div>
+        <div class="gear-control" role="group" aria-label="Hoist gear">
+          <button data-gear="-2" title="Fast lowering">Z<br><small>FAST DOWN</small></button>
+          <button data-gear="-1" title="Slow lowering">X<br><small>SLOW DOWN</small></button>
+          <button data-gear="0" title="Stop hoist">C<br><small>STOP</small></button>
+          <button data-gear="1" title="Slow hoisting">V<br><small>SLOW UP</small></button>
+          <button data-gear="2" title="Fast hoisting">B<br><small>FAST UP</small></button>
+        </div>
+        <div class="speed-setting">
+          <label>Slow speed <input type="number" step="0.0001" data-speed-input></label>
+          <span class="fast-derived">Fast: <strong data-fast-speed>--</strong></span>
+        </div>
+        <div class="live-grid">
+          <span>Reference<strong data-reference>--</strong></span>
+          <span>Measured<strong data-measured>--</strong></span>
+          <span>Position<strong data-position>--</strong></span>
+          <span>Limit<strong data-current>--</strong></span>
+        </div>
+      </article>
+    </section>
+
+    <footer class="command-bar">
+      <button id="apply-button" class="action cyan">Apply speed settings</button>
+      <div id="status-line" class="status-line">Portal ready. Hardware output is blocked.</div>
+      <button id="disconnect-button" class="action quiet">Disconnect</button>
+    </footer>
+  </main>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

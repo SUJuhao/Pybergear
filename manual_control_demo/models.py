@@ -50,7 +50,13 @@ class AxisRuntime:
     reference_speed: float = 0.0
     measured_speed: float = 0.0
 
-    def update(self, dt: float, state: ControlState) -> None:
+    def update(
+        self,
+        dt: float,
+        state: ControlState,
+        *,
+        simulate_feedback: bool = True,
+    ) -> None:
         if dt <= 0:
             return
 
@@ -82,6 +88,9 @@ class AxisRuntime:
             requested,
             rate * dt,
         )
+
+        if not simulate_feedback:
+            return
 
         # First-order simulated sensor response. This value is display-only.
         response_fraction = min(1.0, 9.0 * dt)
@@ -154,9 +163,9 @@ class DemoControlModel:
             self.axes[axis_name].config.default_speed = float(value)
         self.last_status = "Speed settings applied to this demo session."
 
-    def update(self, dt: float) -> None:
+    def update(self, dt: float, *, simulate_feedback: bool = True) -> None:
         for axis in self.axes.values():
-            axis.update(dt, self.state)
+            axis.update(dt, self.state, simulate_feedback=simulate_feedback)
 
         if self.state is ControlState.SOFT_STOPPING and all(
             abs(axis.reference_speed) < 0.0005
@@ -169,6 +178,14 @@ class DemoControlModel:
             self.state = ControlState.DISARMED
             self.last_status = "Soft stop complete. Speed settings are editable."
 
+    def force_disarmed(self, status: str) -> None:
+        for axis in self.axes.values():
+            axis.gear = 0
+            axis.target_speed = 0.0
+            axis.reference_speed = 0.0
+        self.state = ControlState.DISARMED
+        self.last_status = status
+
 
 def _move_towards(current: float, target: float, maximum_delta: float) -> float:
     difference = target - current
@@ -178,16 +195,18 @@ def _move_towards(current: float, target: float, maximum_delta: float) -> float:
 
 
 def create_default_model() -> DemoControlModel:
+    # Maximum slow speeds are abs(gear_ratio) * 30 rad/s / 2x fast ratio.
+    # This keeps the most aggressive UI gear at the CyberGear velocity limit.
     return DemoControlModel(
         axes={
             "slewing": AxisRuntime(
                 config=AxisSpeedConfig(
-                    motor_id=1,
+                    motor_id=100,
                     dof_name="Slewing",
                     unit="rad/s",
-                    default_speed=0.20,
-                    minimum_default_speed=0.01,
-                    maximum_default_speed=0.50,
+                    default_speed=0.02,
+                    minimum_default_speed=0.005,
+                    maximum_default_speed=1.9995,
                 ),
                 minimum_position=-math.pi,
                 maximum_position=math.pi,
@@ -197,12 +216,12 @@ def create_default_model() -> DemoControlModel:
             ),
             "trolleying": AxisRuntime(
                 config=AxisSpeedConfig(
-                    motor_id=2,
+                    motor_id=101,
                     dof_name="Trolleying",
                     unit="m/s",
-                    default_speed=0.12,
-                    minimum_default_speed=0.01,
-                    maximum_default_speed=0.30,
+                    default_speed=0.005,
+                    minimum_default_speed=0.001,
+                    maximum_default_speed=0.24225,
                 ),
                 minimum_position=0.0,
                 maximum_position=2.5,
@@ -212,12 +231,12 @@ def create_default_model() -> DemoControlModel:
             ),
             "hoisting": AxisRuntime(
                 config=AxisSpeedConfig(
-                    motor_id=3,
+                    motor_id=102,
                     dof_name="Hoisting",
                     unit="m/s",
-                    default_speed=0.08,
-                    minimum_default_speed=0.01,
-                    maximum_default_speed=0.20,
+                    default_speed=0.002,
+                    minimum_default_speed=0.0005,
+                    maximum_default_speed=0.0525,
                 ),
                 minimum_position=0.0,
                 maximum_position=1.5,

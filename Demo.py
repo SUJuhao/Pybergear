@@ -123,6 +123,8 @@ def collect_frame_dump(config: dict) -> tuple[tuple[str, int | None, bytes], ...
         ("adapter_enter_at_mode", None, YOURCEE_ENTER_AT_MODE_COMMAND)
     ]
 
+    # Discovery deliberately uses the hardware-verified DLC=1 identify frame;
+    # keep the offline dump identical to the frame used by real startup.
     for motor_id in range(128):
         frames.append(
             ("discover", motor_id, controller.build_identify_frame(motor_id))
