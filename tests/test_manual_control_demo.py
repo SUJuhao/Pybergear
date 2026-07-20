@@ -13,13 +13,19 @@ class ManualControlDemoModelTests(unittest.TestCase):
         self.assertEqual(model.axes["hoisting"].config.motor_id, 102)
         self.assertEqual(model.axes["hoisting"].config.unit, "m/s")
 
+    def test_each_axis_uses_the_calibrated_default_slow_speed(self):
+        model = create_default_model()
+        self.assertAlmostEqual(model.axes["slewing"].config.default_speed, 0.035)
+        self.assertAlmostEqual(model.axes["trolleying"].config.default_speed, 0.12)
+        self.assertAlmostEqual(model.axes["hoisting"].config.default_speed, 0.05)
+
     def test_gear_mapping_uses_slow_magnitude_and_double_fast_speed(self):
         config = create_default_model().axes["slewing"].config
-        self.assertAlmostEqual(config.speed_for_gear(-2), -0.04)
-        self.assertAlmostEqual(config.speed_for_gear(-1), -0.02)
+        self.assertAlmostEqual(config.speed_for_gear(-2), -0.07)
+        self.assertAlmostEqual(config.speed_for_gear(-1), -0.035)
         self.assertAlmostEqual(config.speed_for_gear(0), 0.0)
-        self.assertAlmostEqual(config.speed_for_gear(1), 0.02)
-        self.assertAlmostEqual(config.speed_for_gear(2), 0.04)
+        self.assertAlmostEqual(config.speed_for_gear(1), 0.035)
+        self.assertAlmostEqual(config.speed_for_gear(2), 0.07)
 
     def test_speed_ranges_reach_motor_protocol_limit_in_fast_gear(self):
         model = create_default_model()

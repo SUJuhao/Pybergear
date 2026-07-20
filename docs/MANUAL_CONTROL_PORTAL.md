@@ -76,9 +76,9 @@ active settings.
 
 | Axis | Default slow | Maximum slow | Maximum fast |
 |---|---:|---:|---:|
-| Slewing | 0.020 rad/s | 1.9995 rad/s | 3.9990 rad/s |
-| Trolley | 0.005 m/s | 0.24225 m/s | 0.48450 m/s |
-| Hoist | 0.002 m/s | 0.05250 m/s | 0.10500 m/s |
+| Slewing | 0.035 rad/s | 1.9995 rad/s | 3.9990 rad/s |
+| Trolley | 0.120 m/s | 0.24225 m/s | 0.48450 m/s |
+| Hoist | 0.050 m/s | 0.05250 m/s | 0.10500 m/s |
 
 Converted motor references are independently clamped to the CyberGear
 protocol limit of `+/-30 rad/s`, including references submitted through the
@@ -106,7 +106,7 @@ REST endpoints:
 | `POST /api/connect` | none | Opens COM and discovers; does not enable |
 | `POST /api/arm` | none | Configures and enables discovered motors |
 | `POST /api/gear` | `{"axis":"hoisting","gear":1}` | Changes one armed axis command |
-| `POST /api/speeds` | `{"speeds":{"slewing":0.02,"trolleying":0.005,"hoisting":0.002}}` | Updates disarmed settings |
+| `POST /api/speeds` | `{"speeds":{"slewing":0.035,"trolleying":0.12,"hoisting":0.05}}` | Updates disarmed settings |
 | `POST /api/soft-stop` | none | Ramps all references to zero, then disables |
 | `POST /api/emergency-stop` | none | Latches urgent disable output |
 | `POST /api/disconnect` | none | Disables, closes COM, and blocks output |

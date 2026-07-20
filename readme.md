@@ -276,9 +276,9 @@ fast gear reaches, but cannot exceed, the motor protocol limit of 30 rad/s.
 
 | Axis | Default slow | Maximum slow | Maximum fast |
 |---|---:|---:|---:|
-| Slewing | 0.020 rad/s | 1.9995 rad/s | 3.9990 rad/s |
-| Trolley | 0.005 m/s | 0.24225 m/s | 0.48450 m/s |
-| Hoist | 0.002 m/s | 0.05250 m/s | 0.10500 m/s |
+| Slewing | 0.035 rad/s | 1.9995 rad/s | 3.9990 rad/s |
+| Trolley | 0.120 m/s | 0.24225 m/s | 0.48450 m/s |
+| Hoist | 0.050 m/s | 0.05250 m/s | 0.10500 m/s |
 
 The bridge independently clamps every converted motor target to +/-30 rad/s,
 including targets submitted outside the UI. Expanding the selectable speed
